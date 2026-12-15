@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Tunnel Assistant</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <strong>Tunnel <i>/</i> Assistant</strong>
+    <button id="pc">Подключить ПК</button>
+    <button id="more" aria-label="Настройки" class="icon">
+      <svg viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+    </button>
+  </header>
+  <button id="stopAuto" hidden></button>
+  <div id="notice" role="status" hidden></div>
+  <main>
+    <article id="home">
+      <svg id="rings" viewBox="0 0 444 180" aria-hidden="true"></svg>
+      <h1>Чем помочь?</h1>
+      <p>Скажите команду или напишите её.</p>
+      <div class="tools">
+        <button data-tool="inbox"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0"/></svg>Уведомления</button>
+        <button data-tool="screen"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 10h8m-8 4h5"/></svg>Экран</button>
+        <button data-tool="apps"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Приложения</button>
+      </div>
+      <div id="examples" class="row">
+        <button>Заряд батареи</button><button>Таймер на 5 минут</button>
+        <button>Который час?</button><button>Открой Wi-Fi</button>
+      </div>
+    </article>
+    <article id="screen" hidden>
+      <h2>Разбор экрана</h2>
+      <p id="screenHelp"></p>
+      <button id="screenRole" class="primary">Выбрать ассистента</button>
+      <h3>Текст из запроса</h3>
+      <p>Поделитесь выделенным текстом с Tunnel Assistant или вставьте его в поле запроса. Даты и время выделяются на телефоне без отправки агенту.</p>
+      <div class="row"><button id="analyze">Разобрать текст</button><button data-back>Назад</button></div>
+    </article>
+    <article id="settings" hidden>
+      <h2>Настройки</h2>
+      <p>Назначьте Tunnel системным ассистентом, чтобы вызывать его привычным жестом Android.</p>
+      <button id="role" class="primary">Выбрать ассистента</button>
+      <h3>Команды устройства</h3>
+      <div class="row"><button data-tool="inbox">Уведомления</button><button data-tool="screen">Экран</button><button data-tool="apps">Приложения</button></div>
+      <p>Попробуйте «Открой камеру», «Будильник на 07:30», «Открой Калькулятор», «Выбери контакт», «Найди на карте парк» или «Добавь в календарь Концерт».</p>
+      <p>Голос обрабатывает служба распознавания Android. Она может использовать интернет. Текст из меню «Поделиться» и выбранного файла открывается как черновик.</p>
+      <button data-back>Готово</button>
+    </article>
+    <article id="pairing" hidden>
+      <h2 id="pairTitle">Подключение к ПК</h2>
+      <p id="pairHint"></p>
+      <div id="ticket"></div>
+      <label id="deviceOption" hidden><input type="checkbox" id="allowDevice">Запросы к устройству</label>
+      <p id="deviceHelp" hidden>По умолчанию каждый запрос требует подтверждения.</p>
+      <button id="chooseAuto" hidden>Без подтверждений</button>
+      <p id="autoHelp" hidden>Выберите одно приложение до отключения ПК.</p>
+      <button id="pairAction" class="primary">Создать приглашение</button>
+      <button id="cancelPair">Отмена</button>
+    </article>
+    <article id="conversation" aria-live="polite" hidden>
+      <div id="history"></div>
+      <div id="activity" hidden>
+        <div class="live"><span id="phase"></span><time id="elapsed"></time></div>
+        <div id="events"></div>
+        <p id="preview"></p>
+      </div>
+      <div class="row">
+        <button id="speak" hidden>Озвучить</button>
+        <button id="save" hidden>Сохранить</button>
+        <button id="download" hidden>Вложение</button>
+        <button id="share" hidden>Поделиться</button>
+        <button id="suggest" hidden></button>
+        <button id="cancel" hidden>Отменить запрос</button>
+        <button id="clear" hidden>Сначала</button>
+      </div>
+    </article>
+  </main>
+  <footer>
+    <button id="watch" hidden>Смотреть текущую задачу Codex</button>
+    <section>
+      <textarea id="input" rows="2" maxlength="8000" aria-label="Запрос" placeholder="Напишите запрос…" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="file" class="icon" aria-label="Выбрать текстовый файл"><svg viewBox="0 0 24 24"><path d="M19 11 11 19a5.5 5.5 0 0 1-8-8l8-8a4 4 0 0 1 6 6l-8 8a2.1 2.1 0 0 1-3-3l8-8"/></svg></button>
+        <button id="voice" class="icon" aria-label="Голосовой ввод"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4"/></svg></button>
+        <button id="send" hidden>На ПК</button>
+        <button id="run" class="primary">Выполнить ↑</button>
+      </div>
+    </section>
+    <small id="status">На устройстве</small>
+  </footer>
+  <script src="commands.js"></script>
+  <script src="activity.js"></script>
+  <script src="attachment.js"></script>
+  <script src="channel.js"></script>
+  <script src="device.js"></script>
+  <script src="assistant.js"></script>
+</body>
+</html>

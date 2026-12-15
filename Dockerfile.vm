@@ -1,0 +1,4 @@
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    qemu-system-x86 qemu-utils ovmf swtpm socat coreutils \
+    && rm -rf /var/lib/apt/lists/*

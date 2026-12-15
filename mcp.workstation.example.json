@@ -1,0 +1,53 @@
+{
+  "access": "agent",
+  "files": { "workspace": "C:\\Projects\\Demo", "mode": "list" },
+  "opencode": {
+    "workspace": "C:\\Projects\\Demo",
+    "executable": "C:\\Tools\\OpenCode\\resources\\opencode-cli.exe",
+    "mode": "plan",
+    "sandbox": {
+      "type": "mxc",
+      "codex": "C:\\Tools\\Codex\\codex.exe",
+      "network": "loopback",
+      "persist": false
+    }
+  },
+  "browser": {
+    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "startUrl": "http://127.0.0.1:8080/",
+    "mode": "interact",
+    "controls": [
+      { "id": "Title", "action": "fill", "role": "textbox", "name": "Title" },
+      { "id": "Preview", "action": "click", "role": "button", "name": "Preview" }
+    ]
+  },
+  "window": {
+    "executable": "C:\\Apps\\Demo\\Demo.exe",
+    "mode": "interact",
+    "controls": [
+      { "id": "Item", "action": "fill" },
+      { "id": "Save", "action": "invoke" },
+      { "id": "Result", "action": "read" }
+    ]
+  },
+  "permissions": {
+    "default": "deny",
+    "rules": [
+      { "tool": "remote_list", "effect": "allow" },
+      { "tool": "remote_find", "effect": "allow" },
+      { "tool": "opencode_open", "effect": "allow" },
+      { "tool": "opencode_send", "effect": "ask" },
+      { "tool": "opencode_status", "effect": "allow" },
+      { "tool": "opencode_changes", "effect": "allow" },
+      { "tool": "opencode_interrupt", "effect": "allow" },
+      { "tool": "browser_open", "effect": "allow" },
+      { "tool": "browser_snapshot", "effect": "allow" },
+      { "tool": "browser_close", "effect": "allow" },
+      { "tool": "browser_fill", "id": "Title", "effect": "allow" },
+      { "tool": "browser_click", "id": "Preview", "effect": "ask" },
+      { "tool": "window_snapshot", "effect": "allow" },
+      { "tool": "window_fill", "id": "Item", "effect": "allow" },
+      { "tool": "window_invoke", "id": "Save", "effect": "ask" }
+    ]
+  }
+}

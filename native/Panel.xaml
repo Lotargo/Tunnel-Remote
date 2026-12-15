@@ -1,0 +1,427 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Tunnel Remote"
+        Width="940" Height="658" MinWidth="720" MinHeight="460" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Page}" Foreground="{DynamicResource Strong}"
+        FontFamily="{DynamicResource Sans}" FontSize="15" UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal" Language="ru-RU">
+  <Window.Resources>
+    <Style x:Key="Line" TargetType="Path">
+      <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+      <Setter Property="StrokeThickness" Value="1.5"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Label" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,0,0,9"/>
+    </Style>
+    <Style x:Key="Small" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="LineHeight" Value="21"/>
+    </Style>
+    <Style x:Key="ScrollArea" TargetType="RepeatButton">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Vertical">
+          <Setter Property="Width" Value="12"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical" Margin="0,3">
+                  <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollArea}"/>
+                  </Track.DecreaseRepeatButton>
+                  <Track.Thumb>
+                    <Thumb Cursor="Hand">
+                      <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                          <Border Margin="3,0" Background="{DynamicResource Muted}" CornerRadius="3"/>
+                        </ControlTemplate>
+                      </Thumb.Template>
+                    </Thumb>
+                  </Track.Thumb>
+                  <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollArea}"/>
+                  </Track.IncreaseRepeatButton>
+                </Track>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Width" Value="0"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Padding" Value="13,0"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"
+                    CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Hover}"/>
+              </Trigger>
+              <MultiTrigger>
+                <MultiTrigger.Conditions>
+                  <Condition Property="IsMouseOver" Value="True"/>
+                  <Condition Property="Tag" Value="primary"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource PillHover}"/>
+              </MultiTrigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".72"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".42"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Role" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+      <Style.Triggers>
+        <Trigger Property="Tag" Value="selected">
+          <Setter Property="Background" Value="{DynamicResource Active}"/>
+          <Setter Property="Foreground" Value="{DynamicResource Bright}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Field" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Page}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Outline}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="9"/>
+      <Setter Property="MinHeight" Value="42"/>
+      <Style.Triggers>
+        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+          <Setter Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource Bright}"/>
+      <Setter Property="CaretBrush" Value="{DynamicResource Bright}"/>
+      <Setter Property="SelectionBrush" Value="{DynamicResource Secondary}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="10,0"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Grid Background="Transparent">
+              <TextBlock x:Name="Placeholder" Foreground="{DynamicResource Muted}" Visibility="Collapsed"
+                         VerticalAlignment="Center" Text="{TemplateBinding Tag}" IsHitTestVisible="False"/>
+              <ScrollViewer x:Name="PART_ContentHost"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Text" Value=""><Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="10,8">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Active}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Height" Value="42"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Foreground" Value="{DynamicResource Strong}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border Style="{StaticResource Field}">
+                <DockPanel Margin="12,0">
+                  <Path DockPanel.Dock="Right" Data="M0,0 L5,5 10,0" Stroke="{DynamicResource Secondary}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+                  <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center"/>
+                </DockPanel>
+              </Border>
+              <ToggleButton IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}"
+                            Focusable="False" ClickMode="Press" Cursor="Hand">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
+                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Outline}" BorderThickness="1"
+                        Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,3" CornerRadius="10" Padding="4">
+                  <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="73"/><RowDefinition/><RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Subtle}">
+      <DockPanel Margin="44,0" MaxWidth="1080">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="ToClient" Content="Клиент" Style="{StaticResource Role}"/>
+          <Button x:Name="ToHost" Content="Хост" Style="{StaticResource Role}" Margin="6,0,0,0"/>
+          <Button x:Name="ToPhone" Content="Телефон" Style="{StaticResource Role}" Margin="6,0,22,0"/>
+          <Button x:Name="Theme" Width="36" Padding="0" BorderBrush="{DynamicResource Outline}" AutomationProperties.Name="Переключить тему">
+            <Viewbox Width="20" Height="20">
+              <Canvas Width="24" Height="24">
+                <Path x:Name="Sun" Style="{StaticResource Line}" StrokeThickness="1.8"
+                      Data="M12,8 A4,4 0 1 1 12,16 A4,4 0 1 1 12,8 M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                <Path x:Name="Moon" Style="{StaticResource Line}" StrokeThickness="1.8" Data="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+              </Canvas>
+            </Viewbox>
+          </Button>
+        </StackPanel>
+        <TextBlock FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Bright}"
+                   VerticalAlignment="Center">Tunnel <Run Foreground="{DynamicResource Muted}"> / </Run> Remote</TextBlock>
+      </DockPanel>
+    </Border>
+    <ScrollViewer Grid.Row="1" x:Name="Body" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+      <Grid Margin="44,14" MaxWidth="1080" VerticalAlignment="Center">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="1*"/><ColumnDefinition Width="40"/><ColumnDefinition Width="1.22*" MinWidth="350"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center">
+          <Canvas x:Name="Tunnel" Width="210" Height="88" HorizontalAlignment="Left" Margin="0,0,0,26" IsHitTestVisible="False"/>
+          <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+            <TextBlock x:Name="Heading" FontWeight="SemiBold" FontSize="44" LineHeight="49" LineStackingStrategy="BlockLineHeight"/>
+          </Viewbox>
+          <TextBlock x:Name="Hint" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap" FontSize="17"
+                     MaxWidth="380" HorizontalAlignment="Left" Margin="0,19,0,0" LineHeight="26"/>
+        </StackPanel>
+        <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Subtle}"
+                BorderThickness="1" CornerRadius="16" VerticalAlignment="Center">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Padding" Value="26"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding IsVisible, ElementName=Server}" Value="True">
+                  <Setter Property="Padding" Value="26,16"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visibility, ElementName=Picker}" Value="Visible">
+                  <Setter Property="Padding" Value="22,16"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+          <StackPanel>
+            <StackPanel x:Name="Client">
+              <TextBlock Text="Приглашение" FontSize="20" Style="{StaticResource Label}" Margin="0,0,0,17"/>
+              <Border Style="{StaticResource Field}" Height="50">
+                <DockPanel>
+                  <Button x:Name="Paste" DockPanel.Dock="Right" Margin="0,0,5,0" FontSize="14" Background="{DynamicResource Hover}" Padding="11,0">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Style="{StaticResource Line}" Data="M4.5,2 H2 Q1,2 1,3 V14 Q1,15 2,15 H12 Q13,15 13,14 V3 Q13,2 12,2 H9.5 M4.5,1 H9.5 V4 H4.5 Z" Margin="0,0,8,1"/>
+                      <TextBlock Text="Вставить"/>
+                    </StackPanel>
+                  </Button>
+                  <TextBox x:Name="Incoming" AutomationProperties.Name="Приглашение" MaxLength="1200" Tag="Строка приглашения"/>
+                </DockPanel>
+              </Border>
+              <DockPanel Margin="1,18,0,0">
+                <Path Stroke="{DynamicResource Secondary}" StrokeThickness="1.4" Margin="0,3,11,0" VerticalAlignment="Top"
+                      Data="M8,1 L15,4 V8 Q15,13 8,17 Q1,13 1,8 V4 Z M5,8 L7,10 11,6"/>
+                <TextBlock Style="{StaticResource Small}" Text="Перед подтверждением сверьте шесть цифр на обоих устройствах."/>
+              </DockPanel>
+            </StackPanel>
+            <StackPanel x:Name="Host" Visibility="Collapsed">
+              <TextBlock Text="Вид доступа" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="Grant" AutomationProperties.Name="Вид доступа"/>
+              <Border Style="{StaticResource Field}" Margin="0,9,0,18">
+                <DockPanel>
+                  <Button x:Name="Browse" DockPanel.Dock="Right" FontSize="14" Content="Обзор…" Margin="0,0,2,0"/>
+                  <TextBox x:Name="Source" AutomationProperties.Name="Папка или профиль"/>
+                </DockPanel>
+              </Border>
+              <TextBlock Text="Согласование WebRTC" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="Network" AutomationProperties.Name="Сеть"/>
+              <StackPanel x:Name="Server" Visibility="Collapsed">
+                <Border Style="{StaticResource Field}" Margin="0,9,0,0">
+                  <TextBox x:Name="Endpoint" AutomationProperties.Name="Адрес сервера HTTPS" Tag="https://адрес сервера"/>
+                </Border>
+                <Border Style="{StaticResource Field}" Margin="0,9,0,0">
+                  <DockPanel>
+                    <Button x:Name="BrowseKey" DockPanel.Dock="Right" FontSize="14" Content="Обзор…" Margin="0,0,2,0"/>
+                    <TextBox x:Name="KeyFile" AutomationProperties.Name="Файл ключа пары" Tag="Файл ключа пары"/>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Field}" Margin="0,9,0,0">
+                  <TextBox x:Name="Stun" AutomationProperties.Name="STUN" Tag="STUN (необязательно)"/>
+                </Border>
+              </StackPanel>
+              <TextBlock x:Name="Note" Style="{StaticResource Small}" Margin="0,10,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="Live" Visibility="Collapsed">
+              <TextBlock x:Name="Phase" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <StackPanel x:Name="Invitation" Margin="0,18,0,0">
+                <Border Style="{StaticResource Field}">
+                  <TextBox x:Name="Ticket" IsReadOnly="True" AutomationProperties.Name="Приглашение для клиента"/>
+                </Border>
+                <Button x:Name="Copy" Height="42" Background="{DynamicResource Active}" Margin="0,10,0,0" Content="Копировать приглашение"/>
+              </StackPanel>
+              <TextBlock x:Name="Code" HorizontalAlignment="Center" FontFamily="{DynamicResource Mono}"
+                         FontWeight="SemiBold" FontSize="50" Margin="0,14,0,0" AutomationProperties.Name="Код сверки"/>
+              <TextBlock x:Name="Scope" Style="{StaticResource Small}" Margin="0,12,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="Picker" Visibility="Collapsed" Margin="0,10,0,0">
+              <DockPanel>
+                <Button x:Name="Refresh" DockPanel.Dock="Right" Margin="8,0,0,0" Height="42"
+                        BorderBrush="{DynamicResource Outline}" Content="Обновить" FontSize="14"/>
+                <ComboBox x:Name="Harness" AutomationProperties.Name="Харнесс"/>
+              </DockPanel>
+              <DockPanel x:Name="ProjectRow" Margin="0,6,0,0" Visibility="Collapsed">
+                <Button x:Name="ResetProject" DockPanel.Dock="Right" Content="Сбросить" FontSize="13"/>
+                <Button x:Name="Project" HorizontalContentAlignment="Left" Background="{DynamicResource Hover}">
+                  <TextBlock x:Name="ProjectLabel" FontSize="13" Text="Выбрать папку проекта…" TextTrimming="CharacterEllipsis"/>
+                </Button>
+              </DockPanel>
+              <Border Style="{StaticResource Field}" Margin="0,10,0,7">
+                <TextBox x:Name="Filter" Tag="Поиск по названию или папке" AutomationProperties.Name="Поиск сессии" MaxLength="200"/>
+              </Border>
+              <ListBox x:Name="Threads" Height="164" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Strong}"
+                       AutomationProperties.Name="Доступные сессии" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                       ScrollViewer.VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabNavigation="Once">
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="ToolTip" Value="{Binding Description}"/>
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Row" Background="Transparent" CornerRadius="8" Padding="10,6" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter/>
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                              <Setter TargetName="Row" Property="Background" Value="{DynamicResource Active}"/>
+                              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Secondary}"/>
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding ModeLabel}" Margin="8,0,0,0" FontSize="12"
+                                   Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding title}" FontSize="14" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                      </DockPanel>
+                      <TextBlock Text="{Binding Subtitle}" Margin="0,3,0,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Secondary}"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock x:Name="PickerInfo" Style="{StaticResource Small}" FontSize="13" Margin="0,8,0,0"/>
+            </StackPanel>
+            <StackPanel x:Name="Approval" Visibility="Collapsed" Margin="0,14,0,0">
+              <TextBlock x:Name="ReviewTitle" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+              <Border Background="{DynamicResource Page}" CornerRadius="8" Padding="10">
+                <ScrollViewer MaxHeight="175" VerticalScrollBarVisibility="Auto">
+                  <TextBlock x:Name="ReviewData" FontSize="13" TextWrapping="Wrap" FontFamily="{DynamicResource Mono}"/>
+                </ScrollViewer>
+              </Border>
+              <UniformGrid Rows="1" Margin="0,12,0,0">
+                <Button x:Name="Reject" Content="Отклонить" Background="{DynamicResource Active}" Margin="0,0,4,0"/>
+                <Button x:Name="Allow" Content="Разрешить один раз" Padding="4,0" BorderBrush="{DynamicResource Outline}" FontSize="13" Margin="4,0,0,0"/>
+              </UniformGrid>
+            </StackPanel>
+            <TextBlock x:Name="Warning" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource Error}"
+                       Margin="0,14,0,0" FontSize="14" LineHeight="20"/>
+            <Grid>
+              <Grid.Style>
+                <Style TargetType="Grid">
+                  <Setter Property="Margin" Value="0,24,0,0"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsVisible, ElementName=Server}" Value="True">
+                      <Setter Property="Margin" Value="0,12,0,0"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Visibility, ElementName=Picker}" Value="Visible">
+                      <Setter Property="Margin" Value="0,14,0,0"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Grid.Style>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Button Grid.ColumnSpan="2" x:Name="Stop" Visibility="Collapsed" Height="46" BorderBrush="{DynamicResource Outline}"/>
+              <DockPanel Grid.Column="1" Visibility="{Binding Visibility, ElementName=Picker}">
+                <Button x:Name="Observe" Visibility="Collapsed" Content="Просмотр" Height="46" Padding="6,0"
+                        FontSize="13" Margin="0,0,6,0" BorderBrush="{DynamicResource Outline}"
+                        ToolTip="Только сообщения последней задачи Codex. Управление остаётся на ПК."/>
+                <Button x:Name="Queue" Visibility="Collapsed" Content="Очередь" Height="46" Padding="6,0"
+                        FontSize="13" Margin="0,0,6,0" BorderBrush="{DynamicResource Outline}"
+                        ToolTip="Разрешить телефону ставить поручения в очередь чата Codex Desktop с правами этого агента."/>
+                <Button x:Name="Link" Tag="primary" Height="46" FontWeight="SemiBold" Content="Подключить сессию"
+                        IsEnabled="False" Padding="4,0" FontSize="14"
+                        Background="{DynamicResource Pill}" Foreground="{DynamicResource Inverse}"/>
+              </DockPanel>
+              <Button Grid.Column="1" x:Name="Start" Tag="primary" Height="46" FontWeight="SemiBold" IsEnabled="False"
+                      Background="{DynamicResource Pill}" Foreground="{DynamicResource Inverse}">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="ActionText"/>
+                  <Path Style="{StaticResource Line}" Data="M1,7 H16 M10,1 L16,7 10,13" Margin="16,0,0,0"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </ScrollViewer>
+    <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Subtle}" MinHeight="64">
+      <DockPanel MaxWidth="1080" Margin="44,7" VerticalAlignment="Center" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Secondary}">
+        <TextBlock x:Name="Version" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+        <Button x:Name="Adapter" DockPanel.Dock="Right" Margin="0,0,16,0" IsEnabled="False" ToolTip="Скопировать настройки MCP для агента">
+          <StackPanel Orientation="Horizontal">
+            <Path Style="{StaticResource Line}" Data="M5,5 H15 V15 H5 Z M1,11 V1 H11" Margin="0,0,9,0"/>
+            <TextBlock Text="Копировать MCP"/>
+          </StackPanel>
+        </Button>
+        <Ellipse Width="6" Height="6" Fill="{DynamicResource Secondary}" Margin="0,0,10,0"/>
+        <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Text="Запуск приложения"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

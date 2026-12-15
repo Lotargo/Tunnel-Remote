@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tunnel Remote</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 15px/1.45 system-ui, sans-serif;
+      background: #101721;
+      color: #e7eef8;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: .75rem 1.5rem; padding: .8rem 1.25rem; background: #1c2837;
+      border-bottom: 1px solid #36485d;
+    }
+    h1 { margin: 0; font-size: 1.05rem; font-weight: 650; }
+    #status { margin: 0; color: #b6c4d6; }
+    #status::before {
+      content: ""; display: inline-block; vertical-align: .12em; margin-right: .55em;
+      width: .55em; height: .55em; border-radius: 100%; background: #a1afbe;
+    }
+    #status[data-state="online"]::before { background: #63dab7; }
+    #status[data-state="control"]::before, #status[data-state="waiting"]::before { background: #ffcb82; }
+    #status[data-state="error"]::before { background: #ff9a9f; }
+    .actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+    button, input {
+      min-height: 2.45rem; border: 1px solid #4a6078; border-radius: .45rem;
+      font: inherit; color: inherit; padding: .4rem .8rem; background: #25364a;
+    }
+    button:not(:disabled) { cursor: pointer; }
+    button:not(:disabled):hover { background: #314863; }
+    button:disabled { opacity: .48; }
+    button[aria-pressed="true"] { border-color: #ffcb82; color: #ffdaaa; }
+    :focus-visible { outline: 2px solid #83caff; outline-offset: 3px; }
+    main { min-height: 0; position: relative; }
+    #screen { position: absolute; inset: .6rem; overflow: hidden; }
+    #credentials {
+      position: relative; z-index: 1; display: grid; gap: .8rem;
+      margin: 2rem auto; width: min(23rem, calc(100% - 2rem)); padding: 1.4rem;
+      border: 1px solid #4a6078; border-radius: .7rem; background: #1c2837;
+    }
+    #credentials label { display: grid; gap: .35rem; }
+    #credentials input { width: 100%; }
+  </style>
+  <script type="module" src="/viewer.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Tunnel Remote</h1>
+    <p id="status" role="status">Рабочий стол</p>
+    <div class="actions">
+      <button id="mode" type="button" aria-pressed="false" disabled>Включить управление</button>
+      <button id="session" type="button" disabled>Подключиться</button>
+    </div>
+  </header>
+  <main>
+    <div id="screen" aria-label="Экран удалённого компьютера"></div>
+    <form id="credentials" autocomplete="off" hidden>
+      <label>Имя VNC <input id="username" type="text"></label>
+      <label>Пароль VNC <input id="password" type="password"></label>
+      <button type="submit">Войти</button>
+    </form>
+  </main>
+</body>
+</html>

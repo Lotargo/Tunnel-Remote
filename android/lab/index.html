@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Tunnel Remote</title>
+  <style>
+    @font-face { font-family: Inter; src: url(TunnelSans-Regular.ttf) }
+    @font-face { font-family: Inter; font-weight: 600; src: url(TunnelSans-SemiBold.ttf) }
+    @font-face { font-family: Mono; font-weight: 600; src: url(TunnelMono-SemiBold.ttf) }
+    * { box-sizing: border-box }
+    body { background: #000; color: #ededed; font: 15px/1.45 Inter,sans-serif; margin: 0; min-height: 100vh; display: flex; flex-direction: column }
+    header, footer { padding: 18px 22px; display:flex; align-items:center; justify-content:space-between; color: #9f9f9f; font-size: 13px }
+    header { border-bottom: 1px solid #ffffff24 }
+    footer { border-top: 1px solid #ffffff24 }
+    b { font-size: 18px; letter-spacing: -.5px; font-weight: 600; color: white }
+    i { color: #8f8f8f; font-style: normal }
+    main { flex: 1; width: 100%; max-width: 470px; padding: 26px 22px; margin: auto; display: flex; flex-direction: column; justify-content: center }
+    svg { width: 148px; height: 60px; margin-bottom: 22px }
+    h1 { margin: 0; font-size: 34px; font-weight: 600; line-height: 1.08; letter-spacing: -1.3px }
+    p { margin: 14px 0 24px; color: #aaa }
+    section { padding: 17px; background: #131313; border: 1px solid #ffffff17; border-radius: 15px }
+    button { font: 600 15px Inter,sans-serif; display:block; width:100%; min-height:46px; border: 0; background:#fff; color:#131313; border-radius:10px }
+    button:active { background:#ccc }
+    button:disabled { opacity: .5 }
+    button[hidden] { display:none }
+    #stop { width:auto; background:none; color:#ededed; font-size:14px; min-height:30px }
+    #value { margin: 0 0 16px; overflow-wrap: anywhere; font: 600 13px/1.65 Mono,monospace }
+    #value:empty { display:none }
+    #value.code { font-size: 38px; text-align:center; line-height:1.35 }
+    #value.result { font: 600 19px/1.4 Inter,sans-serif }
+  </style>
+</head>
+<body>
+  <header><b>Tunnel <i>/</i> Remote</b>Android Lab</header>
+  <main>
+    <svg viewBox="0 0 444 180" aria-hidden="true" fill="none" stroke="#ededed" stroke-width="2.4"></svg>
+    <h1>Подключить ПК</h1>
+    <p>Разрешите просмотр этой страницы и нажатие тестовой кнопки. Другие приложения останутся недоступны.</p>
+    <section>
+      <div id="value"></div>
+      <button id="action">Создать приглашение →</button>
+    </section>
+  </main>
+  <footer><span id="status">Хост · Эмулятор</span><button id="stop">Закрыть</button></footer>
+  <script src="channel.js"></script>
+  <script src="lab.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+<!-- Enabled from API 31, where Android requires but ignores recognitionService. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.tunnelremote.assistant.ScreenSession"
+    android:recognitionService=""
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

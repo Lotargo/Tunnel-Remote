@@ -1,0 +1,21 @@
+{
+  "access": "agent",
+  "files": { "workspace": "C:\\Projects\\Demo", "mode": "read" },
+  "opencode": {
+    "mode": "tools",
+    "workspace": "C:\\Projects\\Demo",
+    "executable": "C:\\Tools\\OpenCode\\resources\\opencode-cli.exe",
+    "sandbox": { "type": "mxc", "codex": "C:\\Tools\\Codex\\codex.exe" }
+  },
+  "permissions": {
+    "enabledTools": ["remote_find", "remote_list", "remote_read"],
+    "default": "deny",
+    "rules": [
+      { "tool": "remote_find", "effect": "allow" },
+      { "tool": "remote_list", "path": "", "effect": "allow" },
+      { "tool": "remote_list", "path": "docs", "effect": "allow" },
+      { "tool": "remote_read", "path": "docs", "effect": "ask" },
+      { "tool": "remote_read", "path": "docs/private", "effect": "deny" }
+    ]
+  }
+}

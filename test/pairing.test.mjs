@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createConnection } from "node:net";
+import { spawn, execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { invitation, parseInvitation } from "../src/pairing.mjs";
+import { createSignalServer } from "../src/signal-server.mjs";
+import { createPairKey, readPairKey } from "../src/rtc-signal.mjs";
+import { grant } from "../src/signal-protocol.mjs";
+
+test("invitations use fresh keys, expire and reject malformed routes", () => {
+  const local = "192.168.10.1:8888";
+  const first = invitation(local);
+  assert.equal(parseInvitation(first).lan, local);
+  assert.notDeepEqual(parseInvitation(first).key, parseInvitation(invitation(local)).key);
+  for (const data of ["", first + "|extra", first.replace("TR1", "TR3"),
+    invitation(local, "", Date.now() - 3000), invitation(local, "", Date.now() + 600000),
+    invitation(local, "invalid"), invitation("8.8.8.8:443"), invitation("http://server.test"),
+    invitation("https://x:y@server.test"), invitation("https://server.test/path")]) {
+    assert.throws(() => parseInvitation(data));
+  }
+});
+
+for (const mode of ["lan", "server", "reject", "changed"]) {
+  test("attended pairing over " + mode + " connects only the confirmed MCP session", {
+    skip: process.env.TR_RTC_TEST !== "1" || (mode === "server" && !process.env.TR_SSH_TEST),
+    timeout: 35000,
+  }, async t => {
+    const home = await mkdtemp(join(tmpdir(), "tr-app-"));
+    const folder = join(home, "demo");
+    await mkdir(folder);
+    await writeFile(join(folder, "hello.txt"), "paired demo");
+    const directory = join(home, "session");
+    const marker = join(directory, "active.pair-session");
+    const env = { ...process.env, TR_RTC_LOOPBACK_ONLY: "1", TUNNEL_REMOTE_DATA_DIR: directory,
+      HOME: home, USERPROFILE: home };
+    const exe = process.env.TR_EXE || process.execPath;
+    const args = process.env.TR_EXE ? [] : [resolve("src/cli.mjs")];
+    const children = [];
+    const client = new Client({ name: "test", version: "1" });
+    let server;
+    t.after(async () => {
+      for (const child of children) child.stdin.end();
+      await client.close();
+      server?.close();
+      await Promise.all(children.map(child => child.exitCode === null && !child.signalCode ?
+        once(child, "close", { signal: AbortSignal.timeout(3500) }).catch(() => child.kill()) : null));
+      await rm(home, { recursive: true, force: true, maxRetries: 5 });
+    });
+    let route = { bind: "127.0.0.1" };
+    if (mode === "server") {
+      const cert = join(home, "cert.pem"), key = join(home, "server.pem"), hostKey = join(home, "pair.key");
+      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=signal.test.invalid",
+        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", cert, "-days", "1"],
+        { stdio: "pipe", windowsHide: true });
+      await createPairKey(hostKey);
+      server = createSignalServer({ cert: await readFile(cert), key: await readFile(key), grants: grant(await readPairKey(hostKey)) });
+      server.server.listen(0, "127.0.0.1");
+      await once(server.server, "listening");
+      route = { endpoint: "https://127.0.0.1:" + server.server.address().port, hostKey };
+      env.NODE_EXTRA_CA_CERTS = cert;
+    }
+    function panel() {
+      const child = spawn(exe, [...args, "panel-engine"], { env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+      children.push(child);
+      child.stdin.on("error", () => {});
+      const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+      return {
+        async end() {
+          const closed = once(child, "close");
+          child.stdin.end();
+          await closed;
+        },
+        send: (action, fields = {}) => child.stdin.write(JSON.stringify({ action, ...fields }) + "\n"),
+        next: async state => {
+          const line = await lines.next();
+          assert.ok(!line.done, "unexpected disconnect waiting for " + state);
+          const message = JSON.parse(line.value);
+          assert.equal(message.state, state);
+          return message;
+        },
+      };
+    }
+    const host = panel(), operator = panel();
+    await host.next("ready");
+    const adapter = (await operator.next("ready")).mcp;
+    assert.equal(adapter.args.at(-1), "paired");
+    const profile = join(home, "agent.json");
+    await writeFile(profile, JSON.stringify({ access: "agent", files: { workspace: folder }, permissions: { default: "deny" } }));
+    host.send("host", { ...route, ...(mode === "changed" ? { profile } : { folder }) });
+    await host.next("starting");
+    const { invite } = await host.next("inviting");
+    if (route.hostKey) assert.ok(!invite.includes((await readFile(route.hostKey, "utf8")).trim()));
+    operator.send("client", { invite });
+    await operator.next("starting");
+    const code = (await host.next("verify")).code;
+    assert.match(code, /^\d{6}$/);
+    assert.equal((await operator.next("verify")).code, code);
+    operator.send("confirm");
+    await operator.next("waiting");
+    await assert.rejects(readFile(marker), { code: "ENOENT" });
+    if (mode === "reject") {
+      host.send("stop");
+      await host.next("closed");
+      await operator.next("closed");
+      await assert.rejects(readFile(marker), { code: "ENOENT" });
+      return;
+    }
+    if (mode === "changed") await writeFile(profile, JSON.stringify({ workspace: folder }));
+    host.send("confirm");
+    if (mode === "changed") {
+      await host.next("failed");
+      await operator.next("closed");
+      await assert.rejects(readFile(marker), { code: "ENOENT" });
+      return;
+    }
+    await host.next("connected");
+    await operator.next("connected");
+    // A connection without the local proof must not consume the agent slot.
+    const { port } = JSON.parse(await readFile(marker, "utf8"));
+    const probe = createConnection({ port, host: "127.0.0.1" });
+    const disconnected = once(probe, "close");
+    await once(probe, "data");
+    probe.write(Buffer.alloc(32));
+    await disconnected;
+    const extra = panel();
+    await extra.next("ready");
+    extra.send("client", { invite });
+    await extra.next("starting");
+    await extra.next("failed");
+    const transport = new StdioClientTransport({ ...adapter, env });
+    await client.connect(transport, { timeout: 10000 });
+    await operator.next("streaming");
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ["remote_info", "remote_list", "remote_read"]);
+    const value = await client.callTool({ name: "remote_read", arguments: { path: "hello.txt" } });
+    assert.equal(JSON.parse(value.content[0].text).text, "paired demo");
+    const other = new Client({ name: "extra", version: "1" });
+    await assert.rejects(other.connect(new StdioClientTransport({ ...adapter, env, stderr: "ignore" })));
+    await other.close();
+    host.send("stop");
+    await host.next("closed");
+    await operator.next("closed");
+    await operator.end();
+    await assert.rejects(readFile(marker), { code: "ENOENT" });
+  });
+}

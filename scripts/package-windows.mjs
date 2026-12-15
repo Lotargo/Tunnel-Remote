@@ -1,0 +1,127 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import packageInfo from "../package.json" with { type: "json" };
+import { loadViewerAssets } from "../src/viewer-assets.mjs";
+import { buildWindow } from "./build-window.mjs";
+import { buildApp } from "./build-app.mjs";
+import { buildRtc, rtcNotices } from "./build-rtc.mjs";
+import { buildSignal } from "./build-signal.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const outputDirectory = resolve(root, ".local/dist");
+const executableName = packageInfo.name + ".exe";
+const archiveName = packageInfo.name + "-v" + packageInfo.version + "-win-x64.zip";
+const noticesName = "THIRD-PARTY-NOTICES.txt";
+
+async function fetchLicense(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error("Не удалось получить лицензию " + url + ". HTTP " + response.status);
+  return response.text();
+}
+
+if (process.platform !== "win32" || process.arch !== "x64" || Number(process.versions.node.split(".")[0]) < 26) {
+  throw new Error("Для сборки пакета нужны Windows x64 и Node.js 26 или новее.");
+}
+
+await mkdir(outputDirectory, { recursive: true });
+const stage = await mkdtemp(join(outputDirectory, ".remote-build-"));
+try {
+  const bundledApp = join(stage, "app.mjs");
+  const { metafile } = await build({
+    metafile: true,
+    absWorkingDir: root,
+    entryPoints: ["src/cli.mjs"],
+    outfile: bundledApp,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node26",
+    external: ["esbuild"],
+    banner: {
+      js: 'import { createRequire as createBundleRequire } from "node:module"; const require = createBundleRequire(import.meta.url);',
+    },
+  });
+
+  const { html, script } = await loadViewerAssets();
+  const desktopHtml = join(stage, "desktop.html");
+  const desktopScript = join(stage, "viewer.js");
+  await Promise.all([writeFile(desktopHtml, html), writeFile(desktopScript, script)]);
+  const executable = join(stage, executableName);
+  const configuration = join(stage, "sea.json");
+  await writeFile(configuration, JSON.stringify({
+    // Node SEA embeds the main entry name in the executable. Keep it independent of the build machine.
+    main: basename(bundledApp),
+    mainFormat: "module",
+    output: executableName,
+    disableExperimentalSEAWarning: true,
+    assets: { "desktop.html": basename(desktopHtml), "viewer.js": basename(desktopScript) },
+  }));
+  execFileSync(process.execPath, ["--build-sea", basename(configuration)], { cwd: stage, stdio: "inherit" });
+  execFileSync(executable, ["--version"], { stdio: "inherit" });
+
+  const [nodeLicense, tunnelLicense, effectLicense, vncLicense, wsLicense] = await Promise.all([
+    fetchLicense("https://raw.githubusercontent.com/nodejs/node/" + process.version + "/LICENSE"),
+    fetchLicense("https://raw.githubusercontent.com/anomalyco/opentunnel/v" + packageInfo.dependencies["@opentunnel/client"] + "/LICENSE"),
+    readFile(join(root, "node_modules/effect/LICENSE"), "utf8"),
+    readFile(join(root, "node_modules/@novnc/novnc/LICENSE.txt"), "utf8"),
+    readFile(join(root, "node_modules/ws/LICENSE"), "utf8"),
+  ]);
+  const bundled = new Set(Object.keys(metafile.inputs)
+    .map((path) => path.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1])
+    .filter((name) => name && !["effect", "ws", "@opentunnel/client", "@opentunnel/protocol"].includes(name)));
+  const extraNotices = await Promise.all([...bundled].sort().map(async (name) => {
+    const dir = join(root, "node_modules", name);
+    const { version } = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+    return name + " " + version + "\n\n" + await readFile(join(dir, "LICENSE"), "utf8");
+  }));
+  await writeFile(join(stage, noticesName), [
+    "Node.js " + process.version + "\n\n" + nodeLicense,
+    "@opentunnel/client and @opentunnel/protocol\n\n" + tunnelLicense,
+    "Effect\n\n" + effectLicense,
+    "noVNC " + packageInfo.dependencies["@novnc/novnc"] +
+      "\nSource: https://github.com/novnc/noVNC/tree/v" + packageInfo.dependencies["@novnc/novnc"] +
+      "\n\n" + vncLicense,
+    "ws " + packageInfo.dependencies.ws + "\n\n" + wsLicense,
+    "playwright-core " + packageInfo.dependencies["playwright-core"] +
+      "\nSee runtime/playwright-core/LICENSE, NOTICE and ThirdPartyNotices.txt.",
+    "Tunnel Sans (Inter) and Tunnel Mono (JetBrains Mono)\nSee runtime/fonts/inter-license.txt and mono-license.txt.",
+    ...extraNotices,
+    ...rtcNotices(),
+  ].join("\n\n"));
+  const documents = ["README.md", "mcp.agent.example.json", "mcp.mxc.example.json", "mcp.workstation.example.json",
+    "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm"];
+  documents.push("android/assistant/README.md", "android/lab/README.md", "android/lists/ListsActivity.java",
+    "docs/assets/tunnel-remote.svg", "docs/assets/windows-sessions.png", "docs/assets/windows-host.png",
+    "docs/assets/windows-client.png", "docs/assets/android-home.png", "docs/assets/android-chat.png");
+  for (const name of documents) {
+    await mkdir(dirname(join(stage, name)), { recursive: true });
+    await copyFile(join(root, name), join(stage, name));
+  }
+  documents.push(buildApp(stage));
+  await buildSignal(stage);
+  documents.push("signal-server.cjs");
+  await cp(join(root, "node_modules/playwright-core"), join(stage, "runtime/playwright-core"), { recursive: true });
+  buildWindow(join(stage, "runtime"));
+  buildRtc(join(stage, "runtime"));
+
+  const stagedArchive = join(stage, archiveName);
+  const systemTar = join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+  execFileSync(systemTar, ["-a", "-cf", stagedArchive, "-C", stage, executableName, ...documents, noticesName, "runtime"], {
+    stdio: "inherit",
+  });
+  const archive = join(outputDirectory, archiveName);
+  await rename(stagedArchive, archive);
+  const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
+  console.log(archive);
+  console.log("SHA256 " + hash);
+} finally {
+  const stagePath = await realpath(stage);
+  if (dirname(stagePath) !== await realpath(outputDirectory) || !basename(stagePath).startsWith(".remote-build-")) {
+    throw new Error("Не удалось подтвердить путь к временному каталогу сборки.");
+  }
+  await rm(stagePath, { recursive: true, force: true });
+}

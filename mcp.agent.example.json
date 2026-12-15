@@ -1,0 +1,24 @@
+{
+  "access": "agent",
+  "files": {
+    "mode": "list",
+    "workspace": "C:\\Projects\\Demo"
+  },
+  "opencode": {
+    "mode": "tools",
+    "workspace": "C:\\Projects\\Demo",
+    "executable": "C:\\Tools\\OpenCode\\resources\\opencode-cli.exe"
+  },
+  "browser": {
+    "mode": "view",
+    "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "startUrl": "http://127.0.0.1:8080/"
+  },
+  "window": {
+    "mode": "view",
+    "executable": "C:\\Apps\\Demo\\Demo.exe",
+    "controls": [
+      { "id": "Result", "action": "read" }
+    ]
+  }
+}

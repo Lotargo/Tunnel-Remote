@@ -1,0 +1,243 @@
+import { spawn } from "node:child_process";
+import { createHash, hkdfSync, randomBytes } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { homedir, networkInterfaces } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { isSea } from "node:sea";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { loadProfile } from "./workspace.mjs";
+import { dialRtc, listenRtc, peerLine, validateStun } from "./rtc.mjs";
+import { lanEndpoint, readPairKey, serverOrigin } from "./rtc-signal.mjs";
+import { publishClient } from "./paired.mjs";
+import { PhoneBridge } from "./phone-bridge.mjs";
+import packageInfo from "../package.json" with { type: "json" };
+
+const ttl = 5 * 60000;
+const cli = isSea() ? [] : [fileURLToPath(new URL("cli.mjs", import.meta.url))];
+const path = z.string().min(1).max(2048);
+const request = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("host"), folder: path.optional(), profile: path.optional(),
+    bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
+    stun: z.string().max(255).optional() }),
+  z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional() }),
+  z.strictObject({ action:z.literal("sessions"), provider:z.enum(["codex","opencode","agy"]),
+    folder:path.optional(), revision:z.number().int().positive() }),
+  z.strictObject({ action:z.literal("bridge"), token:z.uuid() }),
+  z.strictObject({ action:z.literal("observe"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
+  z.strictObject({ action:z.literal("queue"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
+  z.strictObject({ action:z.literal("decision"), token:z.uuid(), allow:z.boolean() }),
+  z.strictObject({ action: z.literal("confirm") }),
+  z.strictObject({ action: z.literal("stop") }),
+]);
+
+function addresses() {
+  const values = Object.values(networkInterfaces()).flat().filter(item => {
+    try { return !item.internal && item.family === "IPv4" && lanEndpoint(item.address + ":1"); }
+    catch { return false; }
+  });
+  return [...new Set(values.map(i => i.address)), "127.0.0.1"];
+}
+
+// The invitation carries a fresh secret, never the owner's server key.
+export function invitation(address, stun, expires = Date.now() + ttl) {
+  const nonce = randomBytes(16).toString("base64url");
+  return ["TR1", nonce, Math.floor(expires / 1000).toString(36), address, stun || ""].join("|");
+}
+
+export function parseInvitation(value) {
+  const [version, nonce, time, address, stun, ...rest] = value.split("|");
+  const expiry = parseInt(time, 36) * 1000;
+  if (version !== "TR1" || !/^[a-zA-Z0-9_-]{22}$/.test(nonce ?? "") ||
+      !/^[0-9a-z]{6,9}$/.test(time ?? "") || expiry <= Date.now() || expiry > Date.now() + ttl + 60000 ||
+      !address || address.length > 512 || stun === undefined || rest.length || /[\s\x00-\x1f]/.test(value)) {
+    throw new Error("Недействительное приглашение.");
+  }
+  const route = {};
+  if (address.startsWith("https://")) {
+    if (serverOrigin(address) !== address) throw new Error("Проверьте сервер.");
+    route.endpoint = address;
+  } else {
+    lanEndpoint(address);
+    route.lan = address;
+  }
+  if (stun) route.stun = validateStun(stun);
+  return { ...route, expiry, key: inviteKey(nonce, time, stun) };
+}
+
+function inviteKey(nonce, time, stun) {
+  return Buffer.from(hkdfSync("sha256", nonce, "tunnel-remote/attended/v1", time + "|" + stun, 32));
+}
+
+const fingerprint = (offer, answer) => String(createHash("sha256").update(offer).update("\0")
+  .update(answer).digest().readUInt32BE() % 1000000).padStart(6, "0");
+
+async function prepare(options, session) {
+  if (!!options.folder === !!options.profile) throw new Error("Выберите один источник разрешений.");
+  let file = options.profile;
+  if (options.folder) {
+    const dir = join(homedir(), ".tunnel-remote");
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    file = join(dir, randomBytes(16).toString("hex") + ".pair-session");
+    await writeFile(file, JSON.stringify({
+      access: "agent", files: { workspace: options.folder, mode: "read" },
+      permissions: { default: "deny", rules: [
+        { tool: "remote_list", effect: "allow" }, { tool: "remote_read", effect: "allow" },
+      ] },
+    }), { flag: "wx", mode: 0o600 });
+    if (session.closed) { await rm(file, { force: true }); throw new Error("Сеанс закрыт."); }
+    session.temp = file;
+  }
+  const config = await loadProfile(file);
+  if (config.access !== "agent" || config.permissions?.default !== "deny") {
+    throw new Error("Выберите профиль agent с отказом по умолчанию.");
+  }
+  session.file = config.profilePath;
+  session.hash = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  return options.folder ? "Чтение файлов" : Object.keys(config)
+    .filter(k => ["files", "window", "browser", "computer", "opencode", "vm"].includes(k)).join(", ");
+}
+
+export class PairSession {
+  controller = new AbortController();
+  get closed() { return this.controller.signal.aborted; }
+  constructor(send) { this.send = send; }
+  emit(state, fields = {}) {
+    if (!this.closed) this.send({ state, ...fields });
+  }
+  timer(ms) {
+    clearTimeout(this.timeout);
+    this.timeout = setTimeout(() => this.stop("expired"), ms);
+  }
+  stop(state = "closed") {
+    if (this.closed) return;
+    this.controller.abort();
+    clearTimeout(this.timeout);
+    this.listener?.close(this.peer);
+    if (this.peer) {
+      this.peer.stdout.unpipe();
+      this.child?.stdout.unpipe();
+      this.peer.stdin.end();
+      setTimeout(() => this.peer.kill(), 3500).unref();
+    }
+    this.child?.stdin.end();
+    if (this.child) setTimeout(() => this.child.kill(), 2500).unref();
+    if (this.temp) void rm(this.temp, { force: true }).catch(() => {});
+    this.send({ state });
+  }
+  async start(options) {
+    this.role = options.action;
+    this.emit("starting");
+    this.timer(ttl);
+    if (this.role === "client") {
+      if (options.phone) this.phone = new PhoneBridge(this);
+      const details = parseInvitation(options.invite);
+      this.timer(Math.min(ttl, details.expiry - Date.now()));
+      const { peer, offer, answer } = await dialRtc(details.key, {
+        ...details, invitation: true, cancel: this.controller.signal,
+      });
+      this.attach(peer, offer, answer);
+      if (this.closed) return;
+      const approval = await peerLine(peer).catch(() => null);
+      if (approval !== "APPROVED") return this.stop();
+      this.approved = true;
+      this.join();
+      return;
+    }
+    const scope = await prepare(options, this);
+    const { endpoint, hostKey, bind, stun } = options;
+    if (endpoint ? (!hostKey || bind) : (hostKey || !bind || !addresses().includes(bind))) {
+      throw new Error("Проверьте параметры сети.");
+    }
+    if (endpoint && serverOrigin(endpoint) !== endpoint) throw new Error("Проверьте сервер.");
+    validateStun(stun);
+    const credential = endpoint && await readPairKey(hostKey);
+    this.controller.signal.throwIfAborted();
+    const expiry = Date.now() + ttl;
+    this.timer(ttl);
+    const template = invitation(endpoint || "lan", stun, expiry);
+    const [, random, time] = template.split("|");
+    const key = inviteKey(random, time, stun || "");
+    const report = status => {
+      if (this.peer || this.closed) return;
+      if (status === "ready") this.emit("inviting", { invite: template, scope, expiry });
+      else if (status === "offline") this.emit("offline");
+      else this.stop(status);
+    };
+    this.listener = await listenRtc(null, key, {
+      bind, endpoint, hostKey: credential, stun, report,
+      onChannel: (peer, offer, answer) => this.attach(peer, offer, answer),
+    });
+    if (this.closed) return this.listener.close();
+    if (bind) this.emit("inviting", { invite: template.replace("|lan|", "|" + this.listener.target + "|"), scope, expiry });
+  }
+  attach(peer, offer, answer) {
+    if (this.closed || this.peer) return peer.kill();
+    this.listener?.seal();
+    this.peer = peer;
+    peer.once("close", () => this.stop());
+    if (peer.exitCode !== null || peer.signalCode) return this.stop();
+    this.emit("verify", { code: fingerprint(offer, answer) });
+  }
+  confirm() {
+    if (this.closed || !this.peer || this.confirmed) return;
+    this.confirmed = true;
+    if (this.role === "client") return this.join();
+    // Fixed MCP entry point, no shell, SSH forwarding or command supplied by the peer.
+    const child = this.child = spawn(process.execPath, [...cli, "mcp", "--config", this.file, "--pair-hash", this.hash],
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    child.stdin.on("error", () => this.stop());
+    child.once("error", () => this.stop("failed"));
+    child.once("close", code => this.stop(code ? "failed" : "closed"));
+    const status = createInterface({ input: child.stderr });
+    status.once("line", line => {
+      if (line !== "MCP_READY") return this.stop("failed");
+      if (this.closed) return child.kill();
+      this.peer.stdin.write("APPROVED\n");
+      this.peer.stdout.pipe(child.stdin);
+      child.stdout.pipe(this.peer.stdin);
+      this.timer(60 * 60000);
+      this.emit("connected");
+    });
+  }
+  join() {
+    if (this.closed || !this.confirmed) return;
+    if (!this.approved) return this.emit("waiting");
+    if (this.phone) {
+      this.timer(15 * 60000);
+      void this.phone.open(this.peer).catch(() => this.stop("phoneError"));
+      return;
+    }
+    this.timer(60 * 60000);
+    void publishClient(this.peer, this.controller.signal, state => this.emit(state))
+      .catch(() => this.stop("failed"));
+  }
+}
+
+export async function panelEngine() {
+  const lines = createInterface({ input: process.stdin });
+  const send = data => process.stdout.write(JSON.stringify(data) + "\n");
+  let session;
+  const stop = () => { session?.stop(); lines.close(); process.stdin.pause(); };
+  process.stdout.on("error", stop);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  send({ state: "ready", version: packageInfo.version, addresses: addresses(), mcp: { command: process.execPath, args: [...cli, "paired"] } });
+  try {
+    for await (const line of lines) {
+      let action;
+      try {
+        if (line.length > 10000) throw new Error();
+        action = request.parse(JSON.parse(line));
+      } catch { session?.stop(); send({ state: "failed" }); continue; }
+      if (action.action === "stop") session?.stop();
+      else if (action.action === "confirm") session?.confirm();
+      else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
+      else if (!session || session.closed) {
+        const current = session = new PairSession(send);
+        void current.start(action).catch(() => current.stop("failed"));
+      }
+    }
+  } finally { stop(); }
+}

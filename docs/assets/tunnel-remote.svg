@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400" role="img" aria-labelledby="name description">
+  <title id="name">Tunnel Remote</title>
+  <desc id="description">Windows и Android связаны через WebRTC. Справа фирменный туннель из тонких колец.</desc>
+  <defs>
+    <radialGradient id="light">
+      <stop stop-color="#1b2221"/><stop offset="1" stop-color="#080909"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="16" cy="16" r="1.25" fill="#6c7576"/>
+    </pattern>
+    <linearGradient id="fade">
+      <stop offset=".41" stop-color="#080909"/><stop offset="1" stop-color="#080909" stop-opacity=".16"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="400" fill="#080909"/>
+  <ellipse cx="1220" cy="206" rx="520" ry="387" fill="url(#light)"/>
+  <rect width="1600" height="400" fill="url(#grid)" opacity=".55"/>
+  <rect width="1600" height="400" fill="url(#fade)"/>
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <text fill="#fafafa" font-size="92" font-weight="600" letter-spacing="-5.5" x="82" y="221">Tunnel <tspan fill="#888d8d" font-weight="400">/</tspan> Remote</text>
+    <text fill="#b7bbbb" font-size="32" x="88" y="299">Windows<tspan fill="#767e7c">  ↔  </tspan>Android</text>
+  </g>
+  <text x="88" y="104" fill="#ebf0ee" font-family="Consolas, monospace" font-size="26" letter-spacing="3">WebRTC  +  MCP</text>
+  <g transform="translate(1190 200) rotate(-9) scale(.84)" fill="none" stroke="#f4f7f6" stroke-width="2.35">
+    <ellipse cx="-296.00" rx="100.10" ry="182.00" transform="rotate(-25.00 -296.00 0)" opacity="1.00"/>
+    <ellipse cx="-280.42" rx="93.73" ry="170.42" transform="rotate(-23.68 -280.42 0)" opacity="0.97"/>
+    <ellipse cx="-264.84" rx="87.70" ry="159.46" transform="rotate(-22.37 -264.84 0)" opacity="0.95"/>
+    <ellipse cx="-249.26" rx="82.02" ry="149.13" transform="rotate(-21.05 -249.26 0)" opacity="0.93"/>
+    <ellipse cx="-233.68" rx="76.69" ry="139.43" transform="rotate(-19.74 -233.68 0)" opacity="0.91"/>
+    <ellipse cx="-218.11" rx="71.69" ry="130.35" transform="rotate(-18.42 -218.11 0)" opacity="0.89"/>
+    <ellipse cx="-202.53" rx="67.05" ry="121.90" transform="rotate(-17.11 -202.53 0)" opacity="0.87"/>
+    <ellipse cx="-186.95" rx="62.74" ry="114.07" transform="rotate(-15.79 -186.95 0)" opacity="0.85"/>
+    <ellipse cx="-171.37" rx="58.78" ry="106.88" transform="rotate(-14.47 -171.37 0)" opacity="0.83"/>
+    <ellipse cx="-155.79" rx="55.17" ry="100.30" transform="rotate(-13.16 -155.79 0)" opacity="0.82"/>
+    <ellipse cx="-140.21" rx="51.90" ry="94.35" transform="rotate(-11.84 -140.21 0)" opacity="0.81"/>
+    <ellipse cx="-124.63" rx="48.97" ry="89.03" transform="rotate(-10.53 -124.63 0)" opacity="0.79"/>
+    <ellipse cx="-109.05" rx="46.39" ry="84.34" transform="rotate(-9.21 -109.05 0)" opacity="0.78"/>
+    <ellipse cx="-93.47" rx="44.15" ry="80.27" transform="rotate(-7.89 -93.47 0)" opacity="0.77"/>
+    <ellipse cx="-77.89" rx="42.25" ry="76.83" transform="rotate(-6.58 -77.89 0)" opacity="0.77"/>
+    <ellipse cx="-62.32" rx="40.70" ry="74.01" transform="rotate(-5.26 -62.32 0)" opacity="0.76"/>
+    <ellipse cx="-46.74" rx="39.50" ry="71.82" transform="rotate(-3.95 -46.74 0)" opacity="0.76"/>
+    <ellipse cx="-31.16" rx="38.64" ry="70.25" transform="rotate(-2.63 -31.16 0)" opacity="0.75"/>
+    <ellipse cx="-15.58" rx="38.12" ry="69.31" transform="rotate(-1.32 -15.58 0)" opacity="0.75"/>
+    <ellipse cx="0.00" rx="37.95" ry="69.00" transform="rotate(0.00 0.00 0)" opacity="0.75"/>
+    <ellipse cx="15.58" rx="38.12" ry="69.31" transform="rotate(1.32 15.58 0)" opacity="0.75"/>
+    <ellipse cx="31.16" rx="38.64" ry="70.25" transform="rotate(2.63 31.16 0)" opacity="0.75"/>
+    <ellipse cx="46.74" rx="39.50" ry="71.82" transform="rotate(3.95 46.74 0)" opacity="0.76"/>
+    <ellipse cx="62.32" rx="40.70" ry="74.01" transform="rotate(5.26 62.32 0)" opacity="0.76"/>
+    <ellipse cx="77.89" rx="42.25" ry="76.83" transform="rotate(6.58 77.89 0)" opacity="0.77"/>
+    <ellipse cx="93.47" rx="44.15" ry="80.27" transform="rotate(7.89 93.47 0)" opacity="0.77"/>
+    <ellipse cx="109.05" rx="46.39" ry="84.34" transform="rotate(9.21 109.05 0)" opacity="0.78"/>
+    <ellipse cx="124.63" rx="48.97" ry="89.03" transform="rotate(10.53 124.63 0)" opacity="0.79"/>
+    <ellipse cx="140.21" rx="51.90" ry="94.35" transform="rotate(11.84 140.21 0)" opacity="0.81"/>
+    <ellipse cx="155.79" rx="55.17" ry="100.30" transform="rotate(13.16 155.79 0)" opacity="0.82"/>
+    <ellipse cx="171.37" rx="58.78" ry="106.88" transform="rotate(14.47 171.37 0)" opacity="0.83"/>
+    <ellipse cx="186.95" rx="62.74" ry="114.07" transform="rotate(15.79 186.95 0)" opacity="0.85"/>
+    <ellipse cx="202.53" rx="67.05" ry="121.90" transform="rotate(17.11 202.53 0)" opacity="0.87"/>
+    <ellipse cx="218.11" rx="71.69" ry="130.35" transform="rotate(18.42 218.11 0)" opacity="0.89"/>
+    <ellipse cx="233.68" rx="76.69" ry="139.43" transform="rotate(19.74 233.68 0)" opacity="0.91"/>
+    <ellipse cx="249.26" rx="82.02" ry="149.13" transform="rotate(21.05 249.26 0)" opacity="0.93"/>
+    <ellipse cx="264.84" rx="87.70" ry="159.46" transform="rotate(22.37 264.84 0)" opacity="0.95"/>
+    <ellipse cx="280.42" rx="93.73" ry="170.42" transform="rotate(23.68 280.42 0)" opacity="0.97"/>
+    <ellipse cx="296.00" rx="100.10" ry="182.00" transform="rotate(25.00 296.00 0)" opacity="1.00"/>
+  </g>
+</svg>

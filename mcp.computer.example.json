@@ -1,0 +1,16 @@
+{
+  "access": "agent",
+  "computer": { "mode": "interact", "minutes": 10 },
+  "permissions": {
+    "default": "deny",
+    "rules": [
+      { "tool": "computer_screenshot", "effect": "allow" },
+      { "tool": "computer_move", "effect": "allow" },
+      { "tool": "computer_scroll", "effect": "allow" },
+      { "tool": "computer_click", "effect": "ask" },
+      { "tool": "computer_drag", "effect": "ask" },
+      { "tool": "computer_type", "effect": "ask" },
+      { "tool": "computer_key", "effect": "ask" }
+    ]
+  }
+}

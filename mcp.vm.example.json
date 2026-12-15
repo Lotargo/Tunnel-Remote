@@ -1,0 +1,23 @@
+{
+  "access": "agent",
+  "vm": {
+    "image": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "volume": "tunnel-remote-vm-template",
+    "mode": "interact",
+    "minutes": 15
+  },
+  "permissions": {
+    "default": "deny",
+    "rules": [
+      { "tool": "vm_start", "effect": "allow" },
+      { "tool": "vm_stop", "effect": "allow" },
+      { "tool": "computer_screenshot", "effect": "allow" },
+      { "tool": "computer_click", "effect": "allow" },
+      { "tool": "computer_move", "effect": "allow" },
+      { "tool": "computer_scroll", "effect": "allow" },
+      { "tool": "computer_drag", "effect": "allow" },
+      { "tool": "computer_key", "effect": "allow" },
+      { "tool": "computer_type", "effect": "allow" }
+    ]
+  }
+}
