@@ -100,6 +100,8 @@ try {
     "docs/assets/windows-agent-grant.png", "docs/assets/windows-agent-access.png",
     "docs/assets/windows-agent-notebook.png", "docs/assets/windows-agent-revoked.png",
     "docs/assets/android-home.png", "docs/assets/android-internet.png", "docs/assets/android-chat.png",
+    "docs/assets/windows-files.png", "docs/assets/windows-manager.png", "docs/assets/windows-manager-access.png",
+    "docs/assets/windows-manager-light.png", "docs/assets/android-manager.png",
     "docs/assets/windows-phone-internet.png");
   for (const name of documents) {
     await mkdir(dirname(join(stage, name)), { recursive: true });

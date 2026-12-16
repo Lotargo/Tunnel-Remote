@@ -17,7 +17,7 @@ using Forms = System.Windows.Forms;
 
 // The window owns one backend over redirected stdio. Closing it releases the
 // session even when the owner never presses the disconnect button.
-internal sealed class App : Forms.IWin32Window
+internal sealed partial class App : Forms.IWin32Window
 {
     readonly Window window;
     readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -65,6 +65,11 @@ internal sealed class App : Forms.IWin32Window
 
     class Message
     {
+        public bool transfers { get; set; }
+        public bool manager { get; set; }
+        public int request { get; set; }
+        public ManagerData result { get; set; }
+        public TransferEvent transfer { get; set; }
         public bool notebook { get; set; }
         public bool internet { get; set; }
         public string transport { get; set; }
@@ -112,6 +117,7 @@ internal sealed class App : Forms.IWin32Window
         window.Width = Math.Min(window.Width, area.Width);
         window.Height = Math.Min(window.Height, area.Height);
 
+        SetupFiles();
         grant = Get<ComboBox>("Grant");
         network = Get<ComboBox>("Network");
         incoming = Get<TextBox>("Incoming");
@@ -254,6 +260,7 @@ internal sealed class App : Forms.IWin32Window
 
     void CloseBook()
     {
+        ResetFiles();
         grantNotebook.IsChecked = false;
         Show(grantNotebook, false);
         Show(Get<StackPanel>("AgentAccess"), false);
@@ -536,6 +543,17 @@ internal sealed class App : Forms.IWin32Window
 
     void ApplyTheme()
     {
+        Paint("FmPage", "#0E1117", "#F2F5F9");
+        Paint("FmSurface", "#191D25", "#FFFFFF");
+        Paint("FmButton", "#242A35", "#F4F6FA");
+        Paint("FmLine", "#303746", "#DDE3EC");
+        Paint("FmText", "#A9B4C7", "#536379");
+        Paint("FmInk", "#0B1C20", "#FFFFFF");
+        Paint("Mint", "#66E3C0", "#007962");
+        Paint("MintTint", "#203C39", "#D8F5ED");
+        Paint("Violet", "#B6A1FF", "#6744CA");
+        Paint("VioletTint", "#332C4C", "#EDE7FF");
+        Paint("FmBlue", "#83B4FF", "#346AC9");
         Paint("Page", "#000", "#FFF");
         Paint("Surface", "#131313", "#F9F9F9");
         Paint("Hover", "#14FFFFFF", "#0F0D0D0D");
@@ -680,6 +698,13 @@ internal sealed class App : Forms.IWin32Window
 
     void Render(Message m)
     {
+        if (m.manager) Show(Get<Button>("OpenManager"),true);
+        if (m.state == "managerEvent" || m.state == "managerResult") { RenderManager(m); return; }
+        if (m.transfers) Show(Get<StackPanel>("FileBox"), true);
+        if (m.state == "transfer" || m.state == "fileError" || m.state == "filePolicy") {
+            RenderFiles(m);
+            return;
+        }
         if (m.state == "notebookRevoked") {
             Show(Get<StackPanel>("AgentAccess"), false);
             if (book != null) book.AgentAccess(false);

@@ -23,6 +23,8 @@ const usage = [
   "  " + packageInfo.name + " app",
   "  " + packageInfo.name + " paired",
   "  " + packageInfo.name + " phone <battery|apps|notifications|screen|open|controls|tap|type|scroll|back> [параметр]",
+  "  " + packageInfo.name + " manager-mcp",
+  "  " + packageInfo.name + " transfer-mcp",
   "  " + packageInfo.name + " phone-mcp",
   "  " + packageInfo.name + " rtc-key <файл>",
   "  " + packageInfo.name + " rtc-grant <ключ пары> --out <файл>",
@@ -153,6 +155,18 @@ async function main([action, ...args]) {
       const { requestDevice } = await import("./phone-tools.mjs");
       const [action,value] = positionals;
       console.log(JSON.stringify(await requestDevice({action,value})));
+      break;
+    }
+    case "manager-mcp": {
+      parseArgs({args,options:{}});
+      const {managerMcp}=await import("./transfer-agent.mjs");
+      await managerMcp();
+      break;
+    }
+    case "transfer-mcp": {
+      parseArgs({args,options:{}});
+      const {transferMcp}=await import("./transfer-agent.mjs");
+      await transferMcp();
       break;
     }
     case "phone-mcp": {

@@ -15,6 +15,55 @@
       <svg viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
     </button>
   </header>
+  <details id="ftPanel" hidden>
+    <summary id="ftTitle">Файлы</summary>
+    <button id="fmOpen" hidden>Файловый менеджер</button>
+    <div class="row">
+      <label><input id="ftSend" type="checkbox"> Отправка</label>
+      <label><input id="ftReceive" type="checkbox"> Приём</label>
+    </div>
+    <small>На этот сеанс · до 256 МиБ за файл</small>
+    <div id="ftState" role="status"></div>
+    <progress id="ftProgress" max="1" value="0" hidden></progress>
+    <div class="row">
+      <button id="ftPick" disabled>Выбрать файл</button>
+      <button id="ftStart" class="primary" hidden>Отправить файл</button>
+      <button id="ftAccept" class="primary" hidden>Принять файл</button>
+      <button id="ftSave" class="primary" hidden>Сохранить файл</button>
+      <button id="ftCancel" hidden>Отменить передачу</button>
+    </div>
+  </details>
+  <div id="fmWindow" role="dialog" aria-label="Файловый менеджер" hidden>
+    <div class="row fmHead"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7 H21 L16 2 M21 17 H3 L8 22"/></svg><strong>Файловый менеджер</strong><button id="fmClose">Закрыть</button></div>
+    <button id="fmRoot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19 V4 H9 L12 7 H21 V10 M2 19 H19 L23 10 H6 Z"/></svg><span id="fmFolder">Выбрать папку</span></button>
+    <details>
+      <summary>Доступ к папке телефона</summary>
+      <p>Права до отключения. Изменение прав останавливает очередь. Для удалённого агента включите действие в обеих строках.</p>
+      <fieldset><legend>Пользователь ПК</legend><label><input type="checkbox" data-group="peer" value="read"> Чтение</label><label><input type="checkbox" data-group="peer" value="write"> Запись</label><label><input type="checkbox" data-group="peer" value="rename"> Переименование</label><label><input type="checkbox" data-group="peer" value="delete"> Удаление</label></fieldset>
+      <fieldset><legend>Агент MCP</legend><label><input type="checkbox" data-group="agent" value="read"> Чтение</label><label><input type="checkbox" data-group="agent" value="write"> Запись</label><label><input type="checkbox" data-group="agent" value="rename"> Переименование</label><label><input type="checkbox" data-group="agent" value="delete"> Удаление</label></fieldset>
+    </details>
+    <div id="fmBrowser">
+      <div class="row">
+        <button id="fmLocal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2 H18 V22 H6 Z M11 19 H13"/></svg>Телефон</button>
+        <button id="fmRemote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4 H22 V17 H2 Z M12 17 V21 M7 21 H17"/></svg>ПК</button>
+        <button id="fmReload" class="fmIcon" aria-label="Обновить" title="Обновить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 V9 H15 M21 9 A9 9 0 1 0 20 16"/></svg></button>
+      </div>
+      <div class="row fmAddress"><button id="fmUp" class="fmIcon" aria-label="Вверх на папку" title="Вверх на папку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 V4 M5 11 L12 4 19 11"/></svg></button><span id="fmPath"></span></div>
+      <small id="fmStatus" role="status"></small>
+      <div id="fmList"></div>
+      <div class="row fmPages"><button id="fmAll">Выбрать все</button><button id="fmPrev">Назад</button><button id="fmNext">Далее</button></div>
+      <small id="fmTarget"></small>
+      <div class="row">
+        <button id="fmMkdir" class="fmIcon" aria-label="Создать папку" title="Создать папку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4 H9 L12 7 H22 V20 H2 Z M12 10 V17 M8.5 13.5 H15.5"/></svg></button>
+        <button id="fmRename" class="fmIcon" aria-label="Переименовать" title="Переименовать"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16 L16 3 21 8 8 21 2 22 Z M13 6 L18 11"/></svg></button>
+        <button id="fmDelete" class="fmIcon" aria-label="Удалить" title="Удалить"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6 H22 M9 6 V3 H15 V6 M5 6 L6 21 H18 L19 6 M10 10 V17 M14 10 V17"/></svg></button>
+        <button id="fmCopy" class="primary">Копировать</button>
+      </div>
+    </div>
+    <details id="fmQueue"><summary id="fmCount">Очередь</summary><div id="fmJobs"></div></details>
+    <div id="fmForm" hidden><div><p id="fmFormTitle"></p><input id="fmName" placeholder="Имя" maxlength="180">
+      <div class="row"><button id="fmReject">Отмена</button><button id="fmConfirm" class="primary">Подтвердить</button></div></div></div>
+  </div>
   <button id="stopAuto" hidden></button>
   <div id="notice" role="status" hidden></div>
   <main>
@@ -100,6 +149,8 @@
   <script src="channel.js"></script>
   <script src="internet.js"></script>
   <script src="device.js"></script>
+  <script src="transfer.js"></script>
+  <script src="manager.js"></script>
   <script src="assistant.js"></script>
 </body>
 </html>

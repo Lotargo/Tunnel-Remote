@@ -33,7 +33,7 @@ function update() {
   const linked = !!connection?.approved;
   $("pc").textContent = linked ? "Отключить ПК" : "Подключить ПК";
   $("status").textContent = !linked ? "На устройстве" : routeName(connection) + (connection.device ?
-    " · Запросы к устройству включены" : " · На ПК уходит только отправленный текст");
+    " · Запросы к устройству включены" : " · Запросы к устройству выключены");
   $("stopAuto").hidden = !linked || !connection.auto;
   $("stopAuto").textContent = linked && connection.auto ? "Включить подтверждения · " + connection.auto : "";
   renderActivity();
@@ -129,6 +129,8 @@ $("chooseAuto").onclick = () => {
 $("stopAuto").onclick = revokeAuto;
 
 function disconnect(reason) {
+  FolderManager.reset();
+  resetFiles();
   cancelDevice();
   incoming = null;
   const c = connection;
@@ -208,6 +210,13 @@ function verify(c) {
 
 function receive(event, data) {
   switch (event) {
+    case "managerRoot": case "managerData": return FolderManager.event(event,data);
+    case "filePicked": return pickedFile(JSON.parse(data));
+    case "fileSaved":
+      if(data==="ok")stopFile("Файл сохранён",false);
+      else notice("Не удалось записать файл. Выберите другое место.");
+      return;
+    case "fileNotice": return notice(data);
     case "auto":
       if (!connection || (data && (connection.approved || !$("allowDevice").checked))) return;
       connection.auto = data;
@@ -347,12 +356,32 @@ function rpc({ jsonrpc, id, method, params }) {
   const fail = code => ({ jsonrpc:"2.0", id, error:{code, message:"Unsupported request or expired message"} });
   const content = data => ok({ content:[{type:"text", text:JSON.stringify(data)}] });
   if (jsonrpc !== "2.0" || !(typeof id === "string" || Number.isSafeInteger(id))) return fail(-32600);
-  if (method === "initialize") return ok({ protocolVersion:"2025-06-18", capabilities:{tools:{}},
-    serverInfo:{name:"tunnel-assistant",version:"0.7.0"} });
+  if (method === "initialize") {
+    const client=params?.clientInfo;
+    connection.files=client?.name==="tunnel-remote-panel" &&
+      (/^0\.(\d+)\./.exec(client.version)?.[1]>=24 || /^[1-9]\d*\./.test(client.version));
+    fileUi("Panel").hidden=!connection.files;
+    connection.manager=connection.files && (/^0\.(\d+)\./.exec(client.version)?.[1]>=25 || /^[1-9]\d*\./.test(client.version));
+    FolderManager.start(connection.manager);
+    return ok({ protocolVersion:"2025-06-18", capabilities:{tools:{},experimental:connection.manager?{manager:{version:1}}:{}},
+      serverInfo:{name:"tunnel-assistant",version:"0.9.0"} });
+  }
   if (method === "ping") return ok({});
-  if (method === "tools/list") return ok({ tools:connection.device ? [...tools,deviceTool] : tools });
+  if (method === "tools/list") {
+    const list=connection.device ? [...tools,deviceTool] : [...tools];
+    if(connection.files)list.push(exchangeTool);
+    return ok({tools:list});
+  }
   if (method !== "tools/call") return fail(-32601);
   const args = params?.arguments || {};
+  if (params?.name === "file_exchange" && connection.files && connection.approved) {
+    if(connection.manager && args.packet?.op==="fm"){
+      const c=connection;
+      FolderManager.incoming(args.packet).then(packet=>reply(c,content(packet)),()=>reply(c,fail(-32602)));
+      return;
+    }
+    return content(exchange(args.packet) || (connection.manager?FolderManager.take():null) || null);
+  }
   if (params?.name === deviceTool.name && connection.device) {
     if (!deviceArgs(args)) return fail(-32602);
     if (deviceRequest) return content({status:"busy"});
@@ -374,6 +403,8 @@ function rpc({ jsonrpc, id, method, params }) {
   }
   if (params?.name === "assistant_file") {
     if (!pending || args.id !== pending.id || !receiveFile(args)) return fail(-32602);
+    connection.seen = performance.now();
+    if (activity) activity.last = connection.seen;
     return content({ delivered:true });
   }
   if (params?.name !== "assistant_answer" || !pending || args.id !== pending.id ||

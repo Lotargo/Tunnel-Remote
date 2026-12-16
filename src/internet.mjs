@@ -63,7 +63,7 @@ export async function selectRoute(socket, caller, signal, launch = startPeer, ph
   const timer = setTimeout(cancel, 35000);
   let iceTimer;
   try {
-    const features = phoneBinding ? {} : { notebook: 1, notebookAgent: 1 };
+    const features = phoneBinding ? {} : { notebook: 1, notebookAgent: 1, files: 1, manager: 1 };
     const offer = caller ? JSON.stringify({ ...await localDescription(peer, "offer"), ...features })
       : await peerLine(relay);
     const request = JSON.parse(offer);

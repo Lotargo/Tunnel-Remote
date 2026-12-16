@@ -53,7 +53,50 @@ try {
   $window.FindName('Quiet').IsChecked=$true
   foreach($st in 'starting','verify','waiting'){Send-PanelFixture @{state=$st;code='123456'}}
   Send-PanelFixture @{state='connected';notebook=$true}
+  Send-PanelFixture @{state='connected';notebook=$true;transfers=$true}
+  Send-PanelFixture @{state='connected';notebook=$true;transfers=$true;manager=$true}
   Save-Layout windows-connected
+  Click-Control OpenManager
+  $fm=$type.GetField("managerWindow",$flags).GetValue($app)
+  if($fm.FindName('PeerRead').IsChecked -or $fm.FindName('AgentDelete').IsChecked){throw "Incorrect initial grants"}
+  Save-Layout windows-manager-empty $fm 1020 728
+  $fm.FindName('PeerRead').IsChecked=$true
+  $fm.FindName('PeerWrite').IsChecked=$true
+  $type.GetField('managerFolder',$flags).SetValue($app,'D:\Обмен')
+  $fm.FindName('RootLabel').Text='D:\Обмен'
+  $type.GetMethod('UpdateGrantCount',$flags).Invoke($app,@())
+  $rows=@(@{name='Документы';dir=$true},@{name='Иллюстрации';dir=$true},@{name='Презентации';dir=$true},
+    @{name='Бриф.docx';size=53200},@{name='Видео.mp4';size=43126000},@{name='Эскиз.png';size=2048576})
+  Send-PanelFixture @{state='managerResult';request=1;result=@{entries=$rows}}
+  $type.GetMethod('RefreshPane',$flags).Invoke($app,@($type.GetField("localPane",$flags).GetValue($app)))
+  Send-PanelFixture @{state='managerResult';request=2;result=@{entries=@(@{name='Проект';dir=$true},@{name='Исходники';dir=$true},@{name='Архив.zip';size=12582912},
+    @{name='Отчёт.pdf';size=506631},@{name='План.xlsx';size=48392},@{name='Обложка.png';size=4306423})}}
+  $fm.FindName('LocalFiles').SelectedIndex=2
+  Send-PanelFixture @{state='managerEvent';result=@{jobs=@(@{id='sample';source='Архив.zip';phase='running';side='local';size=12582912;bytes=6291456;speed=2097152;eta=3})}}
+  if(!$fm.FindName('PauseJob').IsEnabled -or !$fm.FindName('LocalCopy').IsEnabled){throw "Incorrect file controls"}
+  Save-Layout windows-manager $fm 1020 728
+  $fm.FindName('Grants').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+  Save-Layout windows-manager-access $fm 1020 728
+  $type.GetField('dark',$flags).SetValue($app,$false)
+  $type.GetMethod('ApplyTheme',$flags).Invoke($app,@())
+  Save-Layout windows-manager-small $fm 800 552
+  if($fm.FindName("LocalFiles").ActualHeight -lt 80){throw "Not enough space for files"}
+  $fm.FindName('Grants').RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
+  Save-Layout windows-manager-light $fm 1020 728
+  $type.GetField('dark',$flags).SetValue($app,$true)
+  $type.GetMethod('ApplyTheme',$flags).Invoke($app,@())
+  if($window.FindName('FileBox').Visibility -ne 'Visible'){throw 'Missing file exchange'}
+  Click-Control FileToggle
+  if($window.FindName('FileSend').IsChecked -or $window.FindName('FileReceive').IsChecked){throw 'Default file rights'}
+  $window.FindName('FileReceive').IsChecked=$true
+  Send-PanelFixture @{state='transfer';transfer=@{phase='offer';name='Example.zip';size=8388608;direction='receive'}}
+  if($window.FindName('FileAccept').Visibility -ne 'Visible'){throw 'Missing receive approval'}
+  Send-PanelFixture @{state='transfer';transfer=@{phase='progress';name='Example.zip';size=8388608;bytes=4194304;direction='receive'}}
+  if($window.FindName('FileProgress').Value -ne 0.5){throw 'Incorrect progress'}
+  Save-Layout windows-files $window 980 866
+  Send-PanelFixture @{state='transfer';transfer=@{phase='cancelled';name='Example.zip';size=8388608;bytes=4194304;direction='receive'}}
+  if($window.FindName('FileCancel').Visibility -ne 'Collapsed'){throw 'Stale cancellation'}
+
   $book=$type.GetField('book',$flags).GetValue($app)
   $sheet=$book.GetType().GetField('sheet',$flags).GetValue($book)
   Send-PanelFixture @{state='note';author='client';text='Обновил настройки. Проверь, пожалуйста, открывается ли отчёт.'}
@@ -68,6 +111,7 @@ try {
   if($sheet.IsVisible){throw 'Quiet mode opened the notebook'}
   Save-Layout windows-notebook $sheet 356 398
   Send-PanelFixture @{state='closed'}
+  if($window.FindName('FileBox').Visibility -ne 'Collapsed' -or $window.FindName('FileReceive').IsChecked){throw 'File rights lingered'}
   Send-PanelFixture @{state='starting'}
   Send-PanelFixture @{state='verify';code='123456';canGrantNotebook=$true;transport='direct'}
   $grant=$window.FindName('GrantNotebook')
@@ -75,7 +119,7 @@ try {
   $grant.IsChecked=$true
   Save-Layout windows-agent-grant
   Send-PanelFixture @{state='waiting'}
-  Send-PanelFixture @{state='connected';notebook=$true;notebookAgent=$true;transport='direct'}
+  Send-PanelFixture @{state='connected';notebook=$true;notebookAgent=$true;transport='direct';manager=$true;transfers=$true}
   Save-Layout windows-agent-access
   $book=$type.GetField('book',$flags).GetValue($app)
   $sheet=$book.GetType().GetField('sheet',$flags).GetValue($book)
@@ -97,7 +141,7 @@ try {
   Send-PanelFixture @{state='starting';internet=$true}
   Send-PanelFixture @{state='verify';code='654321';canGrantNotebook=$true;transport='relay'}
   Send-PanelFixture @{state='waiting'}
-  Send-PanelFixture @{state='connected';notebook=$true;transport='relay'}
+  Send-PanelFixture @{state='connected';notebook=$true;transport='relay';manager=$true;transfers=$true}
   if($window.FindName('Phase').Text -notlike '*OpenTunnel*'){throw 'Incorrect relay indicator'}
   Save-Layout windows-relay
   Send-PanelFixture @{state='closed'}
@@ -111,7 +155,7 @@ try {
   Send-PanelFixture @{state='starting';internet=$true}
   Send-PanelFixture @{state='inviting';invite='TRP1|example';scope='Tunnel Assistant';expiry=[DateTimeOffset]::UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()}
   if($window.FindName('Ticket').Text -ne 'TRP1|example'){throw 'Missing phone ticket'}
-  foreach($st in 'verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456';transport='relay'}}
+  foreach($st in 'verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456';transport='relay';manager=$true;transfers=$true}}
   if($window.FindName('Status').Text -notlike '*OpenTunnel*'){throw 'Incorrect phone route'}
   $rows=@(
     @{title='Мобильный клиент Tunnel';folder='Demo\Tunnel';mode='active';shortId='1c257ceb';updated=1797311123000;token='a'},

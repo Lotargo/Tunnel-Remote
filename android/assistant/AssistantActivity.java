@@ -24,6 +24,8 @@ public final class AssistantActivity extends Activity {
     private static final Locale RU = Locale.forLanguageTag("ru-RU");
     private static final boolean EMULATOR = "ranchu".equals(Build.HARDWARE) && "emu64x".equals(Build.DEVICE);
     private WebView page;
+    private final DirectoryAccess directory = new DirectoryAccess(this);
+    private final FileExchange exchange = new FileExchange(this);
     private final DeviceTools tools = new DeviceTools(this);
     private final PhoneReview review = new PhoneReview(this, tools);
     private long switchUntil;
@@ -53,6 +55,8 @@ public final class AssistantActivity extends Activity {
                 roleStatus();
             }
         });
+        page.addJavascriptInterface(directory, "DirectoryIO");
+        page.addJavascriptInterface(exchange, "TransferIO");
         page.addJavascriptInterface(new Bridge(), "Phone");
         setContentView(page);
         readIntent(getIntent());
@@ -128,7 +132,7 @@ public final class AssistantActivity extends Activity {
                 if (!foregroundUnlocked() || !hasWindowFocus() || saving != null) return;
                 saving = bytes;
                 try {
-                    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    document(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
                         .putExtra(Intent.EXTRA_TITLE, "Tunnel." + type), SAVE);
                 } catch (RuntimeException e) {
@@ -158,7 +162,7 @@ public final class AssistantActivity extends Activity {
                         case "speak": speak(value); break;
                         case "save":
                             saving = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                            document(new Intent(Intent.ACTION_CREATE_DOCUMENT)
                                 .addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
                                 .putExtra(Intent.EXTRA_TITLE, "Tunnel.txt"), SAVE);
                             break;
@@ -173,7 +177,7 @@ public final class AssistantActivity extends Activity {
                             }
                             break;
                         case "file":
-                            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            document(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                                 .addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), FILE);
                             break;
                         case "pair": pair(); break;
@@ -265,6 +269,11 @@ public final class AssistantActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int status, Intent data) {
         super.onActivityResult(request, status, data);
+        if (request == DirectoryAccess.TREE) { directory.selected(status,data); return; }
+        if (request == FileExchange.PICK || request == FileExchange.SAVE) {
+            exchange.result(request,status,data);
+            return;
+        }
         if (request == ROLE) roleStatus();
         if (request == VOICE) listening = false;
         if (request == SAVE) {
@@ -392,6 +401,8 @@ public final class AssistantActivity extends Activity {
     }
 
     private void closeSession(boolean notify) {
+        directory.reset();
+        exchange.drop();
         review.disconnected();
         switchUntil = 0;
         Closeable current = session;
@@ -408,6 +419,7 @@ public final class AssistantActivity extends Activity {
         super.onResume();
         if (switchUntil != 0 && SystemClock.elapsedRealtime() >= switchUntil) closeSession(true);
         foreground = true;
+        documentPicker = false;
         switchUntil = 0;
         review.returned();
         roleStatus();
@@ -419,17 +431,26 @@ public final class AssistantActivity extends Activity {
         super.onPause();
     }
 
-    // Only an explicit local app launch or screen selection can keep an
-    // established link across one short switch. No background service.
-    long visitRemaining() { return Math.max(0,switchUntil-SystemClock.elapsedRealtime()); }
+    // File pickers keep the link alive without authorizing device actions.
+    private boolean documentPicker;
+    long visitRemaining() { return documentPicker ? 0 : Math.max(0,switchUntil-SystemClock.elapsedRealtime()); }
+    void document(Intent target, int request) {
+        documentPicker = true;
+        allowSwitch();
+        try { startActivityForResult(target,request); }
+        catch (RuntimeException e) { switchUntil = 0; documentPicker = false; throw e; }
+    }
     void visit(Intent target) {
+        allowSwitch();
+        try { startActivity(target); }
+        catch (RuntimeException e) { switchUntil = 0; throw e; }
+    }
+    private void allowSwitch() {
         long end = SystemClock.elapsedRealtime() + 90000;
         switchUntil = end;
         page.postDelayed(() -> {
             if (!foreground && switchUntil == end) closeSession(true);
         },90000);
-        try { startActivity(target); }
-        catch (RuntimeException e) { switchUntil = 0; throw e; }
     }
 
     @Override protected void onStop() {
@@ -445,6 +466,9 @@ public final class AssistantActivity extends Activity {
         closeSession(false);
         if (speaker != null) speaker.shutdown();
         ready = false;
+        directory.destroy();
+        page.removeJavascriptInterface("DirectoryIO");
+        page.removeJavascriptInterface("TransferIO");
         page.removeJavascriptInterface("Phone");
         page.destroy();
         super.onDestroy();

@@ -140,6 +140,7 @@ const next = async state => {
   })]).finally(() => clearTimeout(timeout));
   assert.ok(!result.done);
   const msg = JSON.parse(result.value);
+  if(state==="closed" && msg.state==="managerEvent" && process.argv.includes("--manager"))return next(state);
   console.log("Windows:", msg.state);
   assert.equal(msg.state, state);
   return msg;
@@ -443,7 +444,17 @@ async function check() {
   const accept = assistant ? /^Разрешить обмен$/ : /^Разрешить доступ$/;
   tap(devices || currentDevice ? await screen(accept) : verify,accept);
   if (embedded) {
-    await next("phoneReady");
+    const ready = await next("phoneReady");
+    if(process.argv.includes("--manager")){
+      assert.ok(ready.manager && !current && !devices && process.argv.includes("--panel"));
+      const {checkManager}=await import("./manager.mjs");
+      return checkManager({home,call,send,next,screen,tap});
+    }
+    if(process.argv.includes("--files")){
+      assert.ok(ready.transfers && !current && !devices && process.argv.includes("--panel"));
+      const {checkFiles}=await import("./transfer.mjs");
+      return checkFiles({home,call,send,next,screen,tap});
+    }
     assert.ok(!existsSync(marker),"Embedded bridge must not publish paired access");
     if (queueFixture) {
       send("sessions",{provider:"codex",revision:1});

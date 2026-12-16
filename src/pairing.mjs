@@ -12,6 +12,10 @@ import { dialRtc, listenRtc, peerLine, validateStun } from "./rtc.mjs";
 import { lanEndpoint, readPairKey, serverOrigin } from "./rtc-signal.mjs";
 import { publishClient } from "./paired.mjs";
 import { notebookStream, noteText } from "./notebook.mjs";
+import { FileManager, errorText } from "./file-manager.mjs";
+import { desktopStore } from "./manager-storage.mjs";
+import { Transfers, fileAction } from "./transfers.mjs";
+import { publishFiles } from "./transfer-agent.mjs";
 import { PhoneBridge } from "./phone-bridge.mjs";
 import { dialInternet, hostInternet, parseInternet } from "./internet.mjs";
 import packageInfo from "../package.json" with { type: "json" };
@@ -20,6 +24,8 @@ const ttl = 5 * 60000;
 const cli = isSea() ? [] : [fileURLToPath(new URL("cli.mjs", import.meta.url))];
 const path = z.string().min(1).max(2048);
 const request = z.discriminatedUnion("action", [
+  z.strictObject({action:z.literal("manager"),command:z.unknown(),request:z.number().int().optional()}),
+  z.strictObject({ action:z.literal("file"), command:z.unknown() }),
   z.strictObject({ action: z.literal("host"), folder: path.optional(), profile: path.optional(),
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
     stun: z.string().max(255).optional(), internet: z.boolean().optional() }),
@@ -118,6 +124,9 @@ export class PairSession {
   }
   stop(state = "closed") {
     if (this.closed) return;
+    this.agentFiles?.abort();
+    this.agentManager?.abort();
+    this.manager?.close();
     this.controller.abort();
     if (this.child?.connected) this.child.disconnect();
     clearTimeout(this.timeout);
@@ -201,9 +210,12 @@ export class PairSession {
   }
   async waitForApproval() {
     if (this.closed) return;
-    const approval = await peerLine(this.peer).catch(() => null);
-    this.notebookAgent = !this.phone && approval === "APPROVED_NOTES_AGENT_V1";
-    this.withBook = this.notebookAgent || (!this.phone && approval === "APPROVED_NOTES_V1");
+    let approval = await peerLine(this.peer).catch(() => null);
+    this.hasManager=!this.phone && /^APPROVED_NOTES(_AGENT)?_FILES_MANAGER_V1$/.test(approval);
+    if(this.hasManager)approval=approval.replace("_MANAGER","");
+    this.hasFiles = !this.phone && ["APPROVED_NOTES_FILES_V1","APPROVED_NOTES_AGENT_FILES_V1"].includes(approval);
+    this.notebookAgent = !this.phone && ["APPROVED_NOTES_AGENT_V1","APPROVED_NOTES_AGENT_FILES_V1"].includes(approval);
+    this.withBook = this.hasFiles || this.notebookAgent || (!this.phone && approval === "APPROVED_NOTES_V1");
     if (!this.withBook && approval !== "APPROVED") return this.stop();
     this.approved = true;
     this.join();
@@ -216,6 +228,8 @@ export class PairSession {
     if (this.role === "host") {
       const features = JSON.parse(offer);
       this.withBook = features.notebook === 1;
+      this.hasFiles = this.withBook && features.files === 1;
+      this.hasManager = this.hasFiles && features.manager === 1;
       this.canGrantNotebook = this.withBook && features.notebookAgent === 1;
     }
     peer.once("close", () => this.stop());
@@ -249,7 +263,7 @@ export class PairSession {
       if (line !== "MCP_READY") return this.stop("failed");
       if (this.closed) return child.kill();
       if (this.withBook) {
-        this.peer.stdin.write(this.notebookAgent ? "APPROVED_NOTES_AGENT_V1\n" : "APPROVED_NOTES_V1\n");
+        this.peer.stdin.write("APPROVED_NOTES"+(this.notebookAgent?"_AGENT":"")+(this.hasFiles?"_FILES":"")+(this.hasManager?"_MANAGER":"")+"_V1\n");
         this.emit("waiting");
         const ready = await peerLine(this.peer).catch(() => null);
         if (this.closed || ready !== "NOTES_READY") return this.stop();
@@ -258,11 +272,12 @@ export class PairSession {
       channel.stdout.pipe(child.stdin);
       child.stdout.pipe(channel.stdin);
       this.timer(60 * 60000);
-      this.emit("connected", { notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
+      this.emit("connected", { manager:!!this.manager, transfers:!!this.files, notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
     });
   }
   channel() {
     if (!this.withBook) return this.peer;
+    if (this.hasFiles) this.startFiles(packet=>this.book.sendFile(packet));
     this.book = notebookStream(this.peer, this.role, (author, text, requestId) => {
       this.emit("note", { author, text });
       if (this.notebookAgent && this.child?.connected) {
@@ -271,8 +286,67 @@ export class PairSession {
     }, () => this.stop("failed"), this.notebookAgent, () => {
       this.notebookAgent = false;
       this.emit("notebookRevoked");
-    });
+    },this.files ? packet=>this.receiveFile(packet) : undefined);
     return this.book;
+  }
+  receiveFile(packet){
+    if(packet?.op==="fm")return this.manager?.incoming(packet);
+    return this.files.receive(packet);
+  }
+  startFiles(send) {
+    if(this.hasManager)this.manager=new FileManager({
+      send, store:async()=>{throw new Error("denied")},
+      report:result=>this.emit("managerEvent",{result})
+    });
+    this.files=new Transfers(send,transfer=>this.emit("transfer",{transfer}),this.controller.signal);
+    return this.files;
+  }
+  async manage(command,request) {
+    const manager=this.manager;
+    if(!manager || this.closed)return;
+    try{
+      if(command.op==="share"){
+        const rights=z.array(z.enum(["read","write","rename","delete"])).max(4);
+        const {folder,peer,agent}=z.strictObject({op:z.literal("share"),folder:z.string().max(2048),peer:rights,agent:rights}).parse(command);
+        this.agentManager?.abort();
+        const scope=this.agentManager=new AbortController();
+        manager.configure([],[]);
+        manager.store=async()=>{throw new Error("denied")};
+        let mcp;
+        if(folder){
+          const store=await desktopStore(folder);
+          scope.signal.throwIfAborted();
+          manager.store=store;
+          manager.configure(peer,agent);
+          if(agent.length){
+            const key=await publishFiles(manager,scope.signal);
+            mcp={command:process.execPath,args:[...cli,"manager-mcp"],env:{TR_TRANSFER_KEY:key}};
+          }
+        }
+        if(!scope.signal.aborted)this.emit("managerResult",{request,mcp,result:{shared:true}});
+        return;
+      }
+      const result=await manager.action(command);
+      this.emit("managerResult",{request,result});
+    }catch(error){this.emit("managerResult",{request,info:errorText(error)})}
+  }
+  async fileCommand(command) {
+    if (!this.files || this.closed) return;
+    try {
+      const action=fileAction.parse(command);
+      if(action.op!=="policy")return await this.files.action(action);
+      this.agentFiles?.abort();
+      const session=this.agentFiles=new AbortController();
+      const policy=await this.files.configure(action);
+      let mcp;
+      if(policy.folder){
+        const key=await publishFiles(this.files,session.signal);
+        mcp={command:process.execPath,args:[...cli,"transfer-mcp"],env:{TR_TRANSFER_KEY:key}};
+      }
+      if(!session.signal.aborted)this.emit("filePolicy",{mcp});
+    } catch {
+      this.emit("fileError",{info:"Проверьте права, имя, доступ к папке и размер до 256 МиБ. Выберите новое имя для сохранения."});
+    }
   }
   revokeNotebook() {
     if (this.closed || this.role !== "host" || !this.notebookAgent) return;
@@ -295,7 +369,7 @@ export class PairSession {
     this.timer(60 * 60000);
     void publishClient(this.channel(), this.controller.signal, state => {
       if (this.withBook && state === "connected") this.peer.stdin.write("NOTES_READY\n");
-      this.emit(state, { notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
+      this.emit(state, { manager:!!this.manager, transfers:!!this.files, notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
     })
       .catch(() => this.stop("failed"));
   }
@@ -314,10 +388,12 @@ export async function panelEngine() {
     for await (const line of lines) {
       let action;
       try {
-        if (line.length > 10000) throw new Error();
+        if (line.length > 150000) throw new Error();
         action = request.parse(JSON.parse(line));
       } catch { session?.stop(); send({ state: "failed" }); continue; }
       if (action.action === "stop") session?.stop();
+      else if (action.action === "manager") void session?.manage(action.command,action.request);
+      else if (action.action === "file") void session?.fileCommand(action.command);
       else if (action.action === "note") session?.post(action.text);
       else if (action.action === "confirm") session?.confirm(action.notebookAgent);
       else if (action.action === "revokeNotebook") session?.revokeNotebook();

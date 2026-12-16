@@ -1,4 +1,5 @@
 // Local Android builds using the isolated SDK and a separate signing key per package.
+import { buildSync } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, existsSync, copyFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -30,6 +31,8 @@ try {
     copyFileSync(join(src, "../../native/fonts", name), join(build, "assets", name));
   }
   copyFileSync(join(src, "../shared/channel.js"), join(build, "assets/channel.js"));
+  if(target==="assistant")buildSync({entryPoints:[join(src,"manager-entry.mjs")],bundle:true,
+    outfile:join(build,"assets/manager.js"),format:"iife",platform:"browser",target:"chrome100"});
   const files = readdirSync(src);
   for (const name of files.filter(n => /\.(js|css|html)$/.test(n))) {
     copyFileSync(join(src, name), join(build, "assets", name));

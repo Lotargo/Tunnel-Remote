@@ -162,6 +162,54 @@ for (const mode of ["lan", "notebook", "server", "reject", "changed", "internet"
     extra.send("client", { invite });
     await extra.next("starting");
     await extra.next(internet ? "internetError" : "failed");
+    if(mode==="lan" || internet){
+      const command=(endpoint,command)=>endpoint.send("file",{command});
+      for(const p of [host,operator]){
+        command(p,{op:"policy",send:true,receive:true,agentSend:false,agentReceive:false});
+        await p.next("filePolicy");
+      }
+      const payload=Buffer.alloc(131073,207);
+      const input=join(home,"received.bin");
+      await writeFile(input,payload);
+      async function exchange(sender,receiver,path,output){
+        command(sender,{op:"send",path});
+        const started=(await sender.next("transfer")).transfer;
+        const offer=(await receiver.next("transfer")).transfer;
+        assert.equal(offer.phase,"offer");
+        assert.equal(offer.id,started.id);
+        command(receiver,{op:"accept",id:offer.id,path:output});
+        for(const p of [sender,receiver]){
+          let event;
+          do { event=(await p.next("transfer")).transfer; }
+          while(["progress","checking"].includes(event.phase));
+          assert.equal(event.phase,"complete");
+        }
+        assert.ok(payload.equals(await readFile(output)));
+      }
+      await exchange(host,operator,input,join(home,"out.bin"));
+      await exchange(operator,host,join(home,"out.bin"),join(home,"back.bin"));
+      t.diagnostic("Binary transfer verified in both directions before MCP connection");
+      for(const [p,root] of [[host,folder],[operator,home]]){
+        p.send("manager",{command:{op:"share",folder:root,peer:["read","write"],agent:["read","write"]}});
+        await p.next("managerEvent");
+        await p.next("managerEvent");
+        assert.ok((await p.next("managerResult")).mcp);
+      }
+      operator.send("manager",{command:{op:"list",side:"remote"}});
+      assert.equal((await operator.next("managerResult")).result.entries[0].name,"hello.txt");
+      operator.send("manager",{command:{op:"copy",side:"local",paths:["received.bin","out.bin"]}});
+      await operator.next("managerEvent");
+      await operator.next("managerEvent");
+      assert.equal((await operator.next("managerResult")).result.ids.length,2);
+      for(;;){
+        const {jobs}=(await operator.next("managerEvent")).result;
+        assert.ok(!jobs.some(j=>j.phase==="failed"),JSON.stringify(jobs));
+        if(jobs.every(j=>j.phase==="complete"))break;
+      }
+      assert.ok(payload.equals(await readFile(join(folder,"received.bin"))));
+      assert.ok(payload.equals(await readFile(join(folder,"out.bin"))));
+      t.diagnostic("Manager directory and batch queue verified");
+    }
     const transport = new StdioClientTransport({ ...adapter, env });
     await client.connect(transport, { timeout: 10000 });
     await operator.next("streaming");

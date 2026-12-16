@@ -77,13 +77,38 @@ export class PhoneBridge {
     await client.connect(phoneTransport(peer),{timeout:8000,signal:this.signal});
     if (client.getServerVersion()?.name !== "tunnel-assistant") throw new Error("Expected Tunnel Assistant");
     const {tools} = await client.listTools(undefined,{timeout:8000,signal:this.signal});
-    const names = tools.map(t=>t.name).sort().join();
+    const files = tools.some(t=>t.name==="file_exchange");
+    const names = tools.filter(t=>t.name!=="file_exchange").map(t=>t.name).sort().join();
     const base = "assistant_answer,assistant_file,assistant_next,assistant_progress";
     this.device = names === "android_request,"+base;
     if (!this.device && names !== base)
       throw new Error("Incompatible phone protocol");
     this.ready = true;
-    this.session.emit("phoneReady");
+    this.session.hasManager=files && this.client.getServerCapabilities()?.experimental?.manager?.version===1;
+    if(files)void this.exchange();
+    this.session.emit("phoneReady",{transfers:files,manager:!!this.session.manager});
+  }
+  // Phone is the MCP server. Exchange at most one acknowledged block per RPC,
+  // independently of the selected chat, its queue and the device-control ACL.
+  async exchange(){
+    const queue=[];
+    const channel=this.session.startFiles(packet=>queue.push(packet));
+    while(!this.signal.aborted){
+      try{
+        const outgoing=queue.shift();
+        const reply=await this.client.callTool({name:"file_exchange",
+          arguments:outgoing?{packet:outgoing}:{}},undefined,{signal:this.signal,timeout:outgoing?.op==="fm"?90000:15000});
+        if(reply.isError)throw new Error();
+        const incoming=JSON.parse(reply.content[0].text);
+        if(incoming)await this.session.receiveFile(incoming);
+        if(!outgoing && !incoming && !queue.length)await sleep(this.session.manager?.pending.size ? 20 : 350,undefined,{signal:this.signal});
+      }catch{
+        if(this.signal.aborted)return;
+        queue.length=0;
+        await channel.serial(()=>channel.finish("failed"));
+        await sleep(900);
+      }
+    }
   }
   handle(action) {
     if (!this.ready || this.signal.aborted) return;

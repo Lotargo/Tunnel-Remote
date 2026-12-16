@@ -8,6 +8,77 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 body { margin: 0; font: 16px/1.48 Inter,sans-serif; background: var(--bg); color: var(--fg); min-height: 100vh; display: flex; flex-direction: column }
+#ftPanel { width: min(91%, 696px); margin: 4px auto; border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 0 14px; font-size: 14px }
+#fmWindow {
+  --bg:#0e1117; --surface:#191d25; --tile:#242a35; --line:#303746; --muted:#a9b4c7;
+  --mint:#66e3c0; --violet:#b6a1ff; --ink:#0b1c20; --negative:#ff9a94; --blue:#83b4ff;
+  --accent:var(--mint); --tint:#203c39;
+  position:fixed; inset:0; z-index:20; background:var(--bg); padding:12px max(12px, (100% - 620px)/2) 32px;
+  overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; font-size:14px
+}
+#fmWindow[data-side="remote"] { --accent:var(--violet); --tint:#332c4c }
+@media (prefers-color-scheme: light) {
+  #fmWindow {
+    --bg:#f2f5f9; --surface:white; --tile:#f4f6fa; --line:#dde3ec; --muted:#536379;
+    --mint:#007962; --violet:#6744ca; --ink:white; --negative:#a32622; --blue:#346ac9; --tint:#d8f5ed
+  }
+  #fmWindow[data-side="remote"] { --tint:#ede7ff }
+}
+#fmWindow .row { flex-wrap:nowrap; gap:6px }
+#fmWindow button { padding:7px 10px; min-height:40px; border-radius:10px; background:var(--tile); font-size:13px }
+#fmWindow button.primary { color:var(--ink); background:var(--accent) }
+#fmWindow svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; flex:none }
+#fmWindow .fmIcon { display:grid; place-items:center; width:40px; flex:none; padding:0 }
+#fmWindow .fmHead { margin:0 2px 12px }
+#fmWindow .fmHead strong { font-size:clamp(16px,5vw,21px) }
+#fmWindow .fmHead>svg { color:var(--mint); margin-right:3px; width:23px; height:23px }
+#fmRoot, #fmOpen { width:100% }
+#fmOpen { margin:6px 0 }
+#fmWindow #fmRoot { color:var(--mint); display:flex; justify-content:center; align-items:center; gap:8px; font-weight:600 }
+#fmWindow summary { padding:11px 6px; cursor:pointer; font-weight:600; font-size:13px }
+#fmWindow details[open] { padding-bottom:6px }
+#fmWindow details p { font-size:13px; margin:0 6px 8px }
+#fmWindow fieldset { display:grid; grid-template-columns:1.4fr 1fr; border:1px solid var(--line); background:var(--surface); border-radius:12px; margin:4px 0; padding:4px 8px; font-size:13px }
+#fmWindow label { min-height:40px; display:flex; align-items:center; gap:5px }
+#fmWindow input[type=checkbox] { width:19px; height:19px; margin:0; accent-color:var(--accent); flex:none }
+#fmWindow fieldset input[type=checkbox] { accent-color:var(--mint) }
+#fmWindow small { display:block; text-align:left; color:var(--muted); font-size:12px; margin:0 }
+#fmBrowser, #fmQueue { background:var(--surface); padding:10px; border-radius:16px; border:1px solid var(--line) }
+#fmLocal, #fmRemote { flex:1; display:flex; justify-content:center; gap:6px; align-items:center }
+#fmWindow .fmAddress { margin-top:9px; border-radius:10px; background:var(--bg); font-size:13px; color:var(--muted); padding-right:8px }
+#fmWindow #fmUp { background:none; border:none; width:36px }
+#fmPath { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#fmStatus { padding:8px 3px }
+#fmList { max-height:40vh; overflow:auto }
+#fmList>div { display:flex; align-items:center; gap:9px; padding:0 9px; border-radius:9px; margin-bottom:2px }
+#fmList .selected { background:var(--tint) }
+#fmList>div>small { flex:none }
+#fmWindow #fmList button { background:none; border:none; text-align:left; flex:1; min-width:0; padding:9px 0; display:flex; align-items:center; gap:9px; font-size:14px; min-height:44px }
+#fmList svg { color:var(--blue) }
+#fmList .folder { fill:#ffce76; stroke:#e7a249; stroke-width:1 }
+#fmList .archive { color:var(--violet) }
+#fmList .image { color:var(--mint) }
+#fmList .pdf, #fmDelete { color:var(--negative) }
+#fmWindow .fmPages { border-top:1px solid var(--line); margin-top:5px; padding-top:5px }
+#fmWindow .fmPages button { background:none; border:none; color:var(--muted); padding:3px 6px }
+#fmWindow #fmAll { color:var(--accent); margin-right:auto }
+#fmTarget { padding:0 4px 8px }
+#fmCopy { flex:1 }
+#fmWindow #fmQueue { margin-top:10px; padding:0 10px }
+#fmQueue summary { color:var(--mint) }
+#fmJobs>div { padding:9px 4px; border-top:1px solid var(--line) }
+#fmJobs strong { font-size:14px; letter-spacing:0 }
+#fmJobs button { margin:8px 8px 0 0 }
+#fmJobs progress { width:100%; margin:8px 0; height:6px; accent-color:var(--mint); display:block }
+#fmForm { position:fixed; inset:0; display:grid; place-items:center; background:#0009 }
+#fmForm>div { background:var(--surface); border:1px solid var(--line); width:min(92%,460px); border-radius:18px; padding:16px }
+#fmName { width:100%; padding:10px; margin-bottom:12px; font:inherit; font-size:16px; border-radius:9px; background:var(--bg); border:1px solid var(--line); color:inherit }
+#ftTitle { padding: 12px 0; font-weight: 600 }
+#ftPanel[open] { padding-bottom: 12px }
+#ftPanel label { padding: 8px 0; flex: 1 }
+#ftState { white-space: pre-line; overflow-wrap: anywhere; margin: 8px 0 }
+#ftProgress { width: 100%; margin-bottom: 8px; accent-color: var(--key) }
+#ftPanel .row { flex-wrap: wrap }
 header, main, footer, #notice { width: min(100%, 760px); padding: 0 clamp(16px,5vw,36px); margin-inline: auto }
 header, .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 header { min-height: 68px; border-bottom: 1px solid var(--line); gap: 2px; position: sticky; top: 0; background:var(--bg); z-index:2 }
