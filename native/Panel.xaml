@@ -309,7 +309,7 @@
                       <TextBlock Text="Вставить"/>
                     </StackPanel>
                   </Button>
-                  <TextBox x:Name="Incoming" AutomationProperties.Name="Приглашение" MaxLength="1200" Tag="Строка приглашения"/>
+                  <TextBox x:Name="Incoming" AutomationProperties.Name="Приглашение" MaxLength="1200" Tag="Код из 6 цифр или строка приглашения"/>
                 </DockPanel>
               </Border>
               </StackPanel>
@@ -322,13 +322,13 @@
             <StackPanel x:Name="Host" Visibility="Collapsed">
               <TextBlock Text="Вид доступа" Style="{StaticResource Label}"/>
               <ComboBox x:Name="Grant" AutomationProperties.Name="Вид доступа"/>
-              <Border Style="{StaticResource Field}" Margin="0,9,0,18">
+              <Border x:Name="SourceBox" Style="{StaticResource Field}" Margin="0,9,0,18">
                 <DockPanel>
                   <Button x:Name="Browse" DockPanel.Dock="Right" FontSize="14" Content="Обзор…" Margin="0,0,2,0"/>
                   <TextBox x:Name="Source" AutomationProperties.Name="Папка или профиль"/>
                 </DockPanel>
               </Border>
-              <TextBlock Text="Способ подключения" Style="{StaticResource Label}"/>
+              <TextBlock Text="Способ подключения" Style="{StaticResource Label}" Margin="0,12,0,9"/>
               <ComboBox x:Name="Network" AutomationProperties.Name="Сеть"/>
               <StackPanel x:Name="Server" Visibility="Collapsed">
                 <Border Style="{StaticResource Field}" Margin="0,9,0,0">
@@ -349,6 +349,11 @@
             <StackPanel x:Name="Live" Visibility="Collapsed">
               <TextBlock x:Name="Phase" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <StackPanel x:Name="Invitation" Margin="0,18,0,0">
+                <StackPanel x:Name="ShortCodeBox" Visibility="Collapsed" Margin="0,0,0,14">
+                  <TextBlock Text="Код для ввода на клиенте" Style="{StaticResource Small}" HorizontalAlignment="Center"/>
+                  <TextBlock x:Name="ShortCode" HorizontalAlignment="Center" FontFamily="{DynamicResource Mono}"
+                             FontWeight="SemiBold" FontSize="44" Margin="0,4,0,0" AutomationProperties.Name="Короткий код приглашения"/>
+                </StackPanel>
                 <Border Style="{StaticResource Field}">
                   <TextBox x:Name="Ticket" IsReadOnly="True" AutomationProperties.Name="Приглашение для клиента"/>
                 </Border>
@@ -362,7 +367,16 @@
                 <TextBlock TextWrapping="Wrap" Margin="4,0,0,0" FontSize="14" LineHeight="20"
                            Text="Разрешить агенту MCP читать всю переписку в блокноте, писать и ждать моих ответов в этом сеансе"/>
               </CheckBox>
-              <Button x:Name="OpenBook" Visibility="Collapsed" Height="42" Margin="0,18,0,0"
+              <Button x:Name="OpenDesktop" Visibility="Collapsed" Height="44" Margin="0,16,0,0"
+                      Background="{DynamicResource Mint}" Foreground="{DynamicResource FmInk}" FontWeight="SemiBold"
+                      ToolTip="Открыть живой удалённый экран с управлением мышью и клавиатурой">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Line}" Stroke="{DynamicResource FmInk}" Margin="0,0,10,0"
+                        Data="M1,2 H17 V13 H1 Z M6,16 H12 M9,13 V16"/>
+                  <TextBlock Text="Удалённый экран"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="OpenBook" Visibility="Collapsed" Height="42" Margin="0,12,0,0"
                       BorderBrush="{DynamicResource Outline}" ToolTip="Записи видны обоим участникам до отключения">
                 <StackPanel Orientation="Horizontal">
                   <Path Style="{StaticResource Line}" Margin="0,0,10,0" Data="M3,1 H15 V17 H3 Z M1,5 H5 M1,9 H5 M1,13 H5 M8,6 H12 M8,10 H11"/>

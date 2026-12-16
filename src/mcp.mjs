@@ -13,7 +13,8 @@ export async function runMcp(file, pairHash) {
     throw new Error("MXC не подтвердил локальный прокси Codex.");
   }
   const config = await loadProfile(file);
-  if (pairHash !== undefined && (config.access !== "agent" || config.permissions?.default !== "deny" ||
+  const pairAllowed = config.access === "full" || (config.access === "agent" && config.permissions?.default === "deny");
+  if (pairHash !== undefined && (!pairAllowed ||
       createHash("sha256").update(JSON.stringify(config)).digest("hex") !== pairHash)) {
     throw new Error("Профиль изменился после создания приглашения.");
   }
@@ -21,6 +22,7 @@ export async function runMcp(file, pairHash) {
   const { workspace, access } = config;
   let backend;
   let agent;
+  let full;
   let notebook;
   let stopBrowser;
   let stopped = false;
@@ -28,6 +30,7 @@ export async function runMcp(file, pairHash) {
     if (stopped) return;
     stopped = true;
     notebook?.close();
+    full?.close();
     agent?.close();
     backend?.close();
     void stopBrowser?.().catch(() => {});
@@ -54,6 +57,9 @@ export async function runMcp(file, pairHash) {
         }
         return { content: [{ type: "text", text: JSON.stringify(value) }] };
       } catch (error) {
+        if (access === "full") {
+          return { isError: true, content: [{ type: "text", text: error?.message || "Operation failed" }] };
+        }
         // Do not leak absolute host paths, error bodies or launch options to the peer.
         if (error?.code === "ERR_PERMISSION_DENIED" || error?.code === "ERR_APPROVAL") {
           const text = error.code === "ERR_APPROVAL" ? "Нет разового подтверждения владельца на хосте."
@@ -109,12 +115,22 @@ export async function runMcp(file, pairHash) {
 
   tool("remote_info", "Show the access profile and backend version.", {}, true,
     async () => ({
-      access, version: packageInfo.version, mode: config.mode, capabilities: await agent?.capabilities(),
+      access, version: packageInfo.version, mode: config.mode,
+      capabilities: access === "full"
+        ? { desktop: !!full?.desktop, shell: true, files: true, unrestricted: true }
+        : await agent?.capabilities(),
       opencode: backend?.version ?? agent?.version() ?? null,
       sandbox: agent?.sandbox?.(),
       notebookAgent: pairHash === undefined ? undefined : !!notebook?.enabled(),
     }));
-  if (access === "agent") {
+  if (access === "full") {
+    const { registerFullAccess } = await import("./full-access.mjs");
+    full = await registerFullAccess(tool);
+    if (stopped) return full.close();
+    if (pairHash !== undefined && process.connected && process.send) {
+      notebook = registerNotebookTools(tool, process);
+    }
+  } else if (access === "agent") {
     const { registerAgent } = await import("./agent.mjs");
     agent = await registerAgent(config, tool);
     if (stopped) return agent.close();

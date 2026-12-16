@@ -18,7 +18,7 @@ export function buildWindow(dir, demo = false) {
     ...(demo ? ["/r:System.Xaml.dll"] : ["/r:System.Windows.Forms.dll", "/r:System.Drawing.dll"]),
     ...wpf.map(lib => "/r:" + join(framework, "WPF", lib + ".dll")),
     "/out:" + join(dir, name), join(root, source),
-    ...(demo ? [] : [join(root, "native/ComputerHost.cs")]),
+    ...(demo ? [] : [join(root, "native/ComputerHost.cs"), join(root, "native/FullDesktopHost.cs")]),
   ], { stdio: "inherit", windowsHide: true });
 }
 

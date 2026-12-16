@@ -18,6 +18,9 @@ import { Transfers, fileAction } from "./transfers.mjs";
 import { publishFiles } from "./transfer-agent.mjs";
 import { PhoneBridge } from "./phone-bridge.mjs";
 import { dialInternet, hostInternet, parseInternet } from "./internet.mjs";
+import { startFullDesktop } from "./full-access.mjs";
+import { RemoteDesktopClient, RemoteDesktopHost } from "./remote-desktop.mjs";
+import { isShortCode, publishShortCode, resolveShortCode } from "./short-code.mjs";
 import packageInfo from "../package.json" with { type: "json" };
 
 const ttl = 5 * 60000;
@@ -26,7 +29,7 @@ const path = z.string().min(1).max(2048);
 const request = z.discriminatedUnion("action", [
   z.strictObject({action:z.literal("manager"),command:z.unknown(),request:z.number().int().optional()}),
   z.strictObject({ action:z.literal("file"), command:z.unknown() }),
-  z.strictObject({ action: z.literal("host"), folder: path.optional(), profile: path.optional(),
+  z.strictObject({ action: z.literal("host"), full: z.boolean().optional(), folder: path.optional(), profile: path.optional(),
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
     stun: z.string().max(255).optional(), internet: z.boolean().optional() }),
   z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional() }),
@@ -86,27 +89,32 @@ const fingerprint = (offer, answer) => String(createHash("sha256").update(offer)
   .update(answer).digest().readUInt32BE() % 1000000).padStart(6, "0");
 
 async function prepare(options, session) {
-  if (!!options.folder === !!options.profile) throw new Error("Выберите один источник разрешений.");
+  const sources = [!!options.full, !!options.folder, !!options.profile].filter(Boolean).length;
+  if (sources !== 1) throw new Error("Выберите один источник разрешений.");
   let file = options.profile;
-  if (options.folder) {
+  if (options.full || options.folder) {
     const dir = join(homedir(), ".tunnel-remote");
     await mkdir(dir, { recursive: true, mode: 0o700 });
     file = join(dir, randomBytes(16).toString("hex") + ".pair-session");
-    await writeFile(file, JSON.stringify({
+    const payload = options.full ? { access: "full" } : {
       access: "agent", files: { workspace: options.folder, mode: "read" },
       permissions: { default: "deny", rules: [
         { tool: "remote_list", effect: "allow" }, { tool: "remote_read", effect: "allow" },
       ] },
-    }), { flag: "wx", mode: 0o600 });
+    };
+    await writeFile(file, JSON.stringify(payload), { flag: "wx", mode: 0o600 });
     if (session.closed) { await rm(file, { force: true }); throw new Error("Сеанс закрыт."); }
     session.temp = file;
   }
   const config = await loadProfile(file);
-  if (config.access !== "agent" || config.permissions?.default !== "deny") {
+  const allowed = config.access === "full" || (config.access === "agent" && config.permissions?.default === "deny");
+  if (!allowed) {
     throw new Error("Выберите профиль agent с отказом по умолчанию.");
   }
+  session.full = config.access === "full";
   session.file = config.profilePath;
   session.hash = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  if (session.full) return "Полный доступ к ПК";
   return options.folder ? "Чтение файлов" : Object.keys(config)
     .filter(k => ["files", "window", "browser", "computer", "opencode", "vm"].includes(k)).join(", ");
 }
@@ -124,6 +132,9 @@ export class PairSession {
   }
   stop(state = "closed") {
     if (this.closed) return;
+    this.desktopHost?.close();
+    this.desktopClient?.close();
+    this.fullHelper?.close();
     this.agentFiles?.abort();
     this.agentManager?.abort();
     this.manager?.close();
@@ -145,7 +156,8 @@ export class PairSession {
   }
   async start(options) {
     this.role = options.action;
-    const internet = options.action === "phoneInvite" || !!options.internet || !!options.invite?.startsWith("TR2|");
+    const internet = options.action === "phoneInvite" || !!options.internet ||
+      !!options.invite?.startsWith("TR2|") || (!options.phone && isShortCode(options.invite));
     this.emit("starting", { internet });
     this.timer(ttl);
     if (options.action === "phoneInvite") {
@@ -157,7 +169,10 @@ export class PairSession {
     }
     if (this.role === "client") {
       if (options.phone) this.phone = new PhoneBridge(this);
-      const details = parseInvitation(options.invite);
+      const rawInvite = !this.phone && isShortCode(options.invite)
+        ? await resolveShortCode(options.invite, this.controller.signal)
+        : options.invite;
+      const details = parseInvitation(rawInvite);
       if (this.phone && details.hostname) throw new Error("Нужно приглашение с телефона.");
       this.timer(Math.min(ttl, details.expiry - Date.now()));
       const { peer, offer, answer, transport } = details.hostname ?
@@ -201,7 +216,14 @@ export class PairSession {
   inviteInternet(scope) {
     return hostInternet(this.controller.signal, (invite, expiry) => {
       this.timer(expiry - Date.now());
-      this.emit("inviting", { invite, scope, expiry });
+      if (this.phone) {
+        this.emit("inviting", { invite, scope, expiry });
+        return;
+      }
+      void publishShortCode(invite, this.controller.signal).then(
+        shortCode => { if (!this.closed && !this.peer) this.emit("inviting", { invite, shortCode, scope, expiry }); },
+        () => { if (!this.closed && !this.peer) this.emit("inviting", { invite, scope, expiry }); },
+      );
     }, ({ peer, offer, answer, transport }) => {
       this.attach(peer, offer, answer, transport);
       if (this.phone) void this.waitForApproval().catch(() => this.stop("phoneError"));
@@ -211,6 +233,8 @@ export class PairSession {
   async waitForApproval() {
     if (this.closed) return;
     let approval = await peerLine(this.peer).catch(() => null);
+    this.hasDesktop = !this.phone && /^APPROVED_NOTES(_AGENT)?_FILES_MANAGER_DESKTOP_V1$/.test(approval);
+    if (this.hasDesktop) approval = approval.replace("_DESKTOP", "");
     this.hasManager=!this.phone && /^APPROVED_NOTES(_AGENT)?_FILES_MANAGER_V1$/.test(approval);
     if(this.hasManager)approval=approval.replace("_MANAGER","");
     this.hasFiles = !this.phone && ["APPROVED_NOTES_FILES_V1","APPROVED_NOTES_AGENT_FILES_V1"].includes(approval);
@@ -230,23 +254,35 @@ export class PairSession {
       this.withBook = features.notebook === 1;
       this.hasFiles = this.withBook && features.files === 1;
       this.hasManager = this.hasFiles && features.manager === 1;
+      this.hasDesktop = this.hasManager && features.desktop === 1 && !!this.full && process.platform === "win32";
       this.canGrantNotebook = this.withBook && features.notebookAgent === 1;
     }
     peer.once("close", () => this.stop());
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
     this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook, transport });
   }
-  confirm(grantNotebook = false) {
+  async confirm(grantNotebook = false) {
     if (this.closed || !this.peer || this.confirmed) return;
     this.confirmed = true;
     if (this.role === "client") return this.join();
     this.notebookAgent = this.canGrantNotebook && grantNotebook;
+    const env = { ...process.env };
+    if (this.full && process.platform === "win32") {
+      try {
+        this.fullHelper = await startFullDesktop();
+        if (this.closed) { this.fullHelper?.close(); return; }
+        if (this.fullHelper) env.TR_FULL_DESKTOP_PIPE = this.fullHelper.pipe;
+        else this.hasDesktop = false;
+      } catch {
+        this.hasDesktop = false;
+      }
+    }
     // Only the local host can create this session's private IPC channel.
     const stdio = ["pipe", "pipe", "pipe"];
     if (this.notebookAgent) stdio.push("ipc");
     // Fixed MCP entry point, no shell, SSH forwarding or command supplied by the peer.
     const child = this.child = spawn(process.execPath, [...cli, "mcp", "--config", this.file, "--pair-hash", this.hash],
-      { stdio, windowsHide: true });
+      { stdio, env, windowsHide: true });
     if (this.notebookAgent) {
       child.on("message", ({ text, requestId }) => {
         if (!this.closed && this.notebookAgent && noteText.safeParse(text).success) {
@@ -263,7 +299,7 @@ export class PairSession {
       if (line !== "MCP_READY") return this.stop("failed");
       if (this.closed) return child.kill();
       if (this.withBook) {
-        this.peer.stdin.write("APPROVED_NOTES"+(this.notebookAgent?"_AGENT":"")+(this.hasFiles?"_FILES":"")+(this.hasManager?"_MANAGER":"")+"_V1\n");
+        this.peer.stdin.write("APPROVED_NOTES"+(this.notebookAgent?"_AGENT":"")+(this.hasFiles?"_FILES":"")+(this.hasManager?"_MANAGER":"")+(this.hasDesktop?"_DESKTOP":"")+"_V1\n");
         this.emit("waiting");
         const ready = await peerLine(this.peer).catch(() => null);
         if (this.closed || ready !== "NOTES_READY") return this.stop();
@@ -271,8 +307,11 @@ export class PairSession {
       const channel = this.channel();
       channel.stdout.pipe(child.stdin);
       child.stdout.pipe(channel.stdin);
-      this.timer(60 * 60000);
-      this.emit("connected", { manager:!!this.manager, transfers:!!this.files, notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
+      this.timer((this.full ? 12 * 60 : 60) * 60000);
+      this.emit("connected", {
+        manager:!!this.manager, transfers:!!this.files, desktop: !!this.hasDesktop, full: !!this.full,
+        notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport,
+      });
     });
   }
   channel() {
@@ -286,8 +325,27 @@ export class PairSession {
     }, () => this.stop("failed"), this.notebookAgent, () => {
       this.notebookAgent = false;
       this.emit("notebookRevoked");
-    },this.files ? packet=>this.receiveFile(packet) : undefined);
+    }, this.files ? packet=>this.receiveFile(packet) : undefined,
+    this.hasDesktop ? packet=>this.receiveDesktop(packet) : undefined);
+    if (this.hasDesktop) {
+      if (this.role === "host" && this.fullHelper) {
+        this.desktopHost = new RemoteDesktopHost({
+          helper: this.fullHelper,
+          send: packet => this.book.sendDesktop(packet),
+          writableLength: () => this.book.writableLength(),
+        });
+      } else if (this.role === "client") {
+        this.desktopClient = new RemoteDesktopClient({
+          send: packet => this.book.sendDesktop(packet),
+          writableLength: () => this.book.writableLength(),
+        });
+      }
+    }
     return this.book;
+  }
+  receiveDesktop(packet) {
+    if (this.role === "host") this.desktopHost?.incoming(packet);
+    else this.desktopClient?.incoming(packet);
   }
   receiveFile(packet){
     if(packet?.op==="fm")return this.manager?.incoming(packet);
@@ -358,7 +416,7 @@ export class PairSession {
   post(text) {
     if (!this.closed) this.book?.post(text);
   }
-  join() {
+  async join() {
     if (this.closed || !this.confirmed) return;
     if (!this.approved) return this.emit("waiting");
     if (this.phone) {
@@ -366,10 +424,20 @@ export class PairSession {
       void this.phone.open(this.peer).catch(() => this.stop("phoneError"));
       return;
     }
-    this.timer(60 * 60000);
-    void publishClient(this.channel(), this.controller.signal, state => {
+    this.timer((this.hasDesktop ? 12 * 60 : 60) * 60000);
+    const ch = this.channel();
+    let desktopInfo = null;
+    if (this.desktopClient) {
+      desktopInfo = await this.desktopClient.start().catch(() => null);
+      if (this.closed) return;
+    }
+    void publishClient(ch, this.controller.signal, state => {
       if (this.withBook && state === "connected") this.peer.stdin.write("NOTES_READY\n");
-      this.emit(state, { manager:!!this.manager, transfers:!!this.files, notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
+      this.emit(state, {
+        manager:!!this.manager, transfers:!!this.files,
+        desktop: !!desktopInfo, desktopPort: desktopInfo?.port, desktopToken: desktopInfo?.token,
+        notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport,
+      });
     })
       .catch(() => this.stop("failed"));
   }
@@ -395,7 +463,7 @@ export async function panelEngine() {
       else if (action.action === "manager") void session?.manage(action.command,action.request);
       else if (action.action === "file") void session?.fileCommand(action.command);
       else if (action.action === "note") session?.post(action.text);
-      else if (action.action === "confirm") session?.confirm(action.notebookAgent);
+      else if (action.action === "confirm") void session?.confirm(action.notebookAgent).catch(() => session?.stop("failed"));
       else if (action.action === "revokeNotebook") session?.revokeNotebook();
       else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
       else if (!session || session.closed) {

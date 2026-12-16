@@ -6,7 +6,7 @@ export const noteText = z.string().max(1000).trim().min(1)
 
 // Only negotiated PC sessions use frames: kind, uint16 byte count, payload.
 // The stdio endpoints see the original MCP bytes, never notebook traffic.
-const mcp = 0, host = 1, client = 2, agent = 3, revoked = 4, files = 5;
+const mcp = 0, host = 1, client = 2, agent = 3, revoked = 4, files = 5, desktop = 6;
 const authors = [null, "host", "client", "agent"];
 const limit = 16384;
 function frame(kind, bytes) {
@@ -17,7 +17,7 @@ function frame(kind, bytes) {
   return packet;
 }
 
-export function notebookStream(peer, role, display, fail, agentEnabled = false, onRevoke, onFile) {
+export function notebookStream(peer, role, display, fail, agentEnabled = false, onRevoke, onFile, onDesktop) {
   const owner = role === "host";
   const decode = new TextDecoder("utf-8", { fatal: true });
   let pending = Buffer.alloc(0);
@@ -30,6 +30,10 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
   function receive(kind, data) {
     if (kind === files && onFile) {
       onFile(JSON.parse(decode.decode(data)));
+      return;
+    }
+    if (kind === desktop && onDesktop) {
+      onDesktop(JSON.parse(decode.decode(data)));
       return;
     }
     if (!owner && agentEnabled && kind === revoked && data.length === 1 && data[0] === 0) {
@@ -53,7 +57,8 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
         let bytes = pending.length ? Buffer.concat([pending, chunk]) : chunk;
         while (bytes.length >= 3) {
           const length = bytes.readUInt16BE(1);
-          if (!length || length > (bytes[0] === files && onFile ? 45000 : limit)) throw new Error("Invalid frame length");
+          const wide = (bytes[0] === files && onFile) || (bytes[0] === desktop && onDesktop);
+          if (!length || length > (wide ? 45000 : limit)) throw new Error("Invalid frame length");
           if (bytes.length < 3 + length) break;
           const payload = bytes.subarray(3, 3 + length);
           if (bytes[0] === mcp) this.push(payload);
@@ -82,6 +87,12 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
   return {
     sendFile(packet) {
       if (onFile && !peer.stdin.destroyed) peer.stdin.write(frame(files, Buffer.from(JSON.stringify(packet))));
+    },
+    sendDesktop(packet) {
+      if (onDesktop && !peer.stdin.destroyed) peer.stdin.write(frame(desktop, Buffer.from(JSON.stringify(packet))));
+    },
+    writableLength() {
+      return peer.stdin.writableLength ?? 0;
     },
     stdin, stdout, post: text => writeNote(owner ? host : client, text),
     postAgent(text, requestId) {

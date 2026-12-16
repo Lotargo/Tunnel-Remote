@@ -154,7 +154,7 @@ internal static class WindowHost
                 int c;
                 while ((c = pipe.ReadByte()) != '\n')
                 {
-                    if (c < 32 || c > 126 || line.Length >= 8192) throw new IOException();
+                    if (c < 32 || c > 126 || line.Length >= 262144) throw new IOException();
                     line.Append((char)c);
                 }
                 string result;
@@ -177,6 +177,7 @@ internal static class WindowHost
             Console.InputEncoding = Utf8;
             Console.OutputEncoding = Utf8;
             if (args[0] == "desktop") return ComputerHost.Run(Console.ReadLine(), args[1]);
+            if (args[0] == "full-desktop") return FullDesktopHost.Run(args[1]);
             policy = Json.Deserialize<Policy>(Console.ReadLine());
             target = Process.GetProcessById(Int32.Parse(args[0]));
             var session = Process.GetCurrentProcess().SessionId;

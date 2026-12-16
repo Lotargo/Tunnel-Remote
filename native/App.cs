@@ -67,6 +67,10 @@ internal sealed partial class App : Forms.IWin32Window
     {
         public bool transfers { get; set; }
         public bool manager { get; set; }
+        public bool desktop { get; set; }
+        public bool full { get; set; }
+        public int desktopPort { get; set; }
+        public string desktopToken { get; set; }
         public int request { get; set; }
         public ManagerData result { get; set; }
         public TransferEvent transfer { get; set; }
@@ -87,6 +91,7 @@ internal sealed partial class App : Forms.IWin32Window
         public string state { get; set; }
         public string[] addresses { get; set; }
         public string invite { get; set; }
+        public string shortCode { get; set; }
         public string scope { get; set; }
         public string code { get; set; }
         public string version { get; set; }
@@ -155,6 +160,7 @@ internal sealed partial class App : Forms.IWin32Window
             BookLabel(false);
             book.Open();
         };
+        Get<Button>("OpenDesktop").Click += delegate { OpenDesktop(); };
         toPhone = Get<Button>("ToPhone");
         harness = Get<ComboBox>("Harness");
         threads = Get<ListBox>("Threads");
@@ -215,16 +221,21 @@ internal sealed partial class App : Forms.IWin32Window
         stop.Click += delegate { Send(new { action = "stop" }); };
         start.Click += Begin;
 
+        grant.Items.Add("Полный доступ к ПК");
         grant.Items.Add("Чтение папки");
         grant.Items.Add("Профиль MCP");
         grant.SelectionChanged += delegate {
-            path.Tag = grant.SelectedIndex == 0 ? "Путь к папке" : "Путь к профилю JSON";
-            path.Text = grant.SelectedIndex == 0 ? selectedFolder : selectedProfile;
+            bool needSource = grant.SelectedIndex > 0;
+            Show(Get<Border>("SourceBox"), needSource);
+            if (needSource) {
+                path.Tag = grant.SelectedIndex == 1 ? "Путь к папке" : "Путь к профилю JSON";
+                path.Text = grant.SelectedIndex == 1 ? selectedFolder : selectedProfile;
+            }
             Show(warning, false);
         };
         path.TextChanged += delegate {
-            if (grant.SelectedIndex == 0) selectedFolder = path.Text;
-            else selectedProfile = path.Text;
+            if (grant.SelectedIndex == 1) selectedFolder = path.Text;
+            else if (grant.SelectedIndex == 2) selectedProfile = path.Text;
         };
         grant.SelectedIndex = 0;
         network.SelectionChanged += delegate {
@@ -270,6 +281,7 @@ internal sealed partial class App : Forms.IWin32Window
 
     void CloseBook()
     {
+        ResetDesktop();
         ResetFiles();
         grantNotebook.IsChecked = false;
         Show(grantNotebook, false);
@@ -494,11 +506,11 @@ internal sealed partial class App : Forms.IWin32Window
 
     void PickPath(object sender, RoutedEventArgs e)
     {
-        if (grant.SelectedIndex == 0) {
+        if (grant.SelectedIndex == 1) {
             using (var d = new Forms.FolderBrowserDialog { Description = "Папка для чтения", ShowNewFolderButton = false }) {
                 if (d.ShowDialog(this) == Forms.DialogResult.OK) path.Text = d.SelectedPath;
             }
-        } else PickFile(path, "Профиль MCP|*.json");
+        } else if (grant.SelectedIndex == 2) PickFile(path, "Профиль MCP|*.json");
     }
 
     void PickFile(TextBox target, string filter)
@@ -632,12 +644,16 @@ internal sealed partial class App : Forms.IWin32Window
             Send(new { action = "client", invite = incoming.Text.Trim(), phone = phone });
             return;
         }
-        string source = path.Text.Trim();
-        if (grant.SelectedIndex == 0 ? !Directory.Exists(source) : !File.Exists(source)) {
-            Warn("Выберите существующую папку или профиль MCP."); return;
-        }
         var values = new Dictionary<string, object> { { "action", "host" } };
-        values[grant.SelectedIndex == 0 ? "folder" : "profile"] = Path.GetFullPath(source);
+        if (grant.SelectedIndex == 0) {
+            values["full"] = true;
+        } else {
+            string source = path.Text.Trim();
+            if (grant.SelectedIndex == 1 ? !Directory.Exists(source) : !File.Exists(source)) {
+                Warn("Выберите существующую папку или профиль MCP."); return;
+            }
+            values[grant.SelectedIndex == 1 ? "folder" : "profile"] = Path.GetFullPath(source);
+        }
         if (IsInternet) values["internet"] = true;
         else if (IsServer) {
             if (!File.Exists(key.Text.Trim()) || !endpoint.Text.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
@@ -773,6 +789,8 @@ internal sealed partial class App : Forms.IWin32Window
         stop.Content = verify ? "Отклонить" : "Отключить";
         ticket.Clear();
         code.Text = "";
+        Get<TextBlock>("ShortCode").Text = "";
+        Show(Get<StackPanel>("ShortCodeBox"), false);
         if (!running) {
             CloseBook();
             scope.Text = "";
@@ -805,16 +823,21 @@ internal sealed partial class App : Forms.IWin32Window
                 m.internet && (serving || phone) ? "Готовим приглашение через OpenTunnel. При первом запуске выпуск сертификата может занять несколько минут." :
                 m.internet ? "Проверяем прямое соединение. Если оно недоступно, подключимся через OpenTunnel." : "Проверяем настройки WebRTC.";
             phase.Text = "Подключение";
-            scope.Text = serving ? path.Text : "";
+            scope.Text = serving ? (grant.SelectedIndex == 0 ? "Полный доступ к ПК" : path.Text) : "";
         } else if (state == "inviting") {
             expiry = m.expiry;
             Countdown();
             timer.Start();
             heading.Text = phone ? "Приглашение\nдля телефона" : "Приглашение\nдля клиента";
             hint.Text = phone ? "Передайте строку на телефон по доверенному каналу. В Tunnel Assistant нажмите «Подключить ПК», вставьте приглашение и подключитесь через интернет." :
+                !String.IsNullOrEmpty(m.shortCode) ? "Введите 6 цифр на клиенте или передайте полную строку приглашения." :
                 "Передайте строку по доверенному каналу. На другом ПК выберите «Клиент» и вставьте её в поле приглашения.";
+            if (!String.IsNullOrEmpty(m.shortCode) && m.shortCode.Length == 6) {
+                Get<TextBlock>("ShortCode").Text = m.shortCode.Insert(3, " ");
+                Show(Get<StackPanel>("ShortCodeBox"), true);
+            }
             ticket.Text = m.invite;
-            scope.Text = phone ? m.scope : m.scope + Environment.NewLine + path.Text;
+            scope.Text = phone ? m.scope : (grant.SelectedIndex == 0 ? m.scope : m.scope + Environment.NewLine + path.Text);
         } else if (verify) {
             incoming.Clear();
             if (phone) phoneRoute = route ?? "WebRTC";
@@ -828,6 +851,11 @@ internal sealed partial class App : Forms.IWin32Window
             heading.Text = "Ожидаем\nподтверждения";
             hint.Text = phone ? "Нажмите «Разрешить обмен» в Tunnel Assistant." : "Второй участник должен подтвердить соединение.";
         } else {
+            if (m.desktop && !serving && m.desktopPort > 0 && !String.IsNullOrEmpty(m.desktopToken)) {
+                desktopPort = m.desktopPort;
+                desktopToken = m.desktopToken;
+                Show(Get<Button>("OpenDesktop"), true);
+            }
             if (m.notebook && !phone && book == null) {
                 book = new Notebook(window, text => Send(new { action = "note", text }));
                 Show(openBook, true);
@@ -842,9 +870,9 @@ internal sealed partial class App : Forms.IWin32Window
             hint.Text = serving ? "Клиент может использовать выбранные разрешения. Чтобы отозвать их, нажмите «Отключить»." :
                 state == "streaming" ? (m.transport == "relay" ? "Агент подключён к хосту через зашифрованный канал OpenTunnel." :
                     "Агент работает через прямое соединение с хостом.") :
-                "Скопируйте настройки MCP и подключите агента. Если они уже добавлены, переподключите сервер в агенте.";
-            if (!serving) scope.Text = "Один агент на сеанс. Доступ ограничен профилем хоста.";
-            status.Text = "Сеанс до 60 минут. Закрытие окна завершит соединение.";
+                "Откройте удалённый экран или скопируйте настройки MCP для подключения агента.";
+            if (!serving) scope.Text = m.desktop ? "Полный доступ к ПК: экран, управление, терминал и файлы." : "Один агент на сеанс. Доступ ограничен профилем хоста.";
+            status.Text = (m.full || m.desktop ? "Сеанс до 12 часов." : "Сеанс до 60 минут.") + " Закрытие окна завершит соединение.";
         }
         Show(scope, !String.IsNullOrEmpty(scope.Text));
     }

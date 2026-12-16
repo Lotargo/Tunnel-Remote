@@ -49,6 +49,7 @@ const browserSettings = z.strictObject({
 
 const windowProfile = windowSettings.safeExtend({ access: z.literal("window") });
 const browserProfile = browserSettings.safeExtend({ access: z.literal("browser") });
+const fullProfile = z.strictObject({ access: z.literal("full") });
 const agentProfile = z.strictObject({
   access: z.literal("agent"),
   permissions: permissions.optional(),
@@ -88,6 +89,7 @@ export function inside(root, file) {
 export async function readPolicy(file = join(homedir(), ".tunnel-remote", "mcp.json")) {
   try {
     const data = JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""));
+    if (data?.access === "full") return { ...fullProfile.parse(data), profilePath: await realpath(file) };
     if (data?.access === "agent") return { ...agentProfile.parse(data), profilePath: await realpath(file) };
     if (data?.access === "window") return { ...windowProfile.parse(data), profilePath: await realpath(file) };
     return data?.access === "browser" ? browserProfile.parse(data) : workspaceProfile.parse(data);
@@ -132,7 +134,7 @@ export async function loadProfile(file = join(homedir(), ".tunnel-remote", "mcp.
     }
     return config;
   }
-  if (config.access === "browser" || config.access === "window") return config;
+  if (config.access === "full" || config.access === "browser" || config.access === "window") return config;
   if (config.access === "delegate" && !config.opencode) {
     throw new Error("Для delegate укажите абсолютный путь к CLI OpenCode v2 в opencode.");
   }
