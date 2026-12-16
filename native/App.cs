@@ -38,6 +38,9 @@ internal sealed class App : Forms.IWin32Window
     readonly TextBox incoming, path, endpoint, key, stun, ticket;
     readonly TextBlock phase, heading, hint, code, scope, status, warning, action;
     readonly Button toClient, toHost, start, stop, adapter;
+    readonly CheckBox quiet;
+    readonly Button openBook;
+    Notebook book;
     bool serving, running, quitting, dark;
     string config, state, selectedFolder = "", selectedProfile = "";
     long expiry;
@@ -62,6 +65,9 @@ internal sealed class App : Forms.IWin32Window
 
     class Message
     {
+        public bool notebook { get; set; }
+        public string author { get; set; }
+        public string text { get; set; }
         public SessionRow[] rows { get; set; }
         public bool device { get; set; }
         public int revision { get; set; }
@@ -123,6 +129,20 @@ internal sealed class App : Forms.IWin32Window
         start = Get<Button>("Start");
         stop = Get<Button>("Stop");
         adapter = Get<Button>("Adapter");
+        quiet = Get<CheckBox>("Quiet");
+        openBook = Get<Button>("OpenBook");
+        try { quiet.IsChecked = Object.Equals(Registry.GetValue(ThemeKey, "Quiet", 0), 1); }
+        catch { quiet.IsChecked = false; }
+        quiet.Click += delegate {
+            if (quiet.IsChecked == true) BookLabel(false);
+            try { Registry.SetValue(ThemeKey, "Quiet", quiet.IsChecked == true ? 1 : 0); }
+            catch { Warn("Тихий режим действует до закрытия окна. Не удалось сохранить настройку."); }
+        };
+        openBook.Click += delegate {
+            if (book == null) return;
+            BookLabel(false);
+            book.Open();
+        };
         toPhone = Get<Button>("ToPhone");
         harness = Get<ComboBox>("Harness");
         threads = Get<ListBox>("Threads");
@@ -210,12 +230,26 @@ internal sealed class App : Forms.IWin32Window
         window.Loaded += delegate { Launch(); };
         window.Closing += delegate {
             quitting = true;
+            CloseBook();
             timer.Stop();
             try { worker.StandardInput.Close(); } catch (InvalidOperationException) { }
         };
     }
 
     bool IsServer { get { return network.SelectedIndex == network.Items.Count - 1; } }
+
+    void BookLabel(bool unread)
+    {
+        Get<TextBlock>("BookLabel").Text = unread ? "Общий блокнот  ·  Новые записи" : "Общий блокнот";
+    }
+
+    void CloseBook()
+    {
+        if (book != null) book.Close();
+        book = null;
+        BookLabel(false);
+        Show(openBook, false);
+    }
 
     void Countdown()
     {
@@ -228,6 +262,7 @@ internal sealed class App : Forms.IWin32Window
         if (running || (state != null && !start.IsEnabled)) return;
         if (phone != isPhone) incoming.Clear();
         phone = isPhone;
+        Show(quiet, !phone);
         ResetPhone();
         serving = isHost;
         toHost.Tag = isHost ? "selected" : "";
@@ -572,6 +607,7 @@ internal sealed class App : Forms.IWin32Window
 
     void Disconnected()
     {
+        CloseBook();
         timer.Stop();
         state = "unavailable";
         start.IsEnabled = stop.IsEnabled = adapter.IsEnabled = false;
@@ -617,6 +653,14 @@ internal sealed class App : Forms.IWin32Window
 
     void Render(Message m)
     {
+        if (m.state == "note") {
+            if (book != null) {
+                bool mine = m.author == (serving ? "host" : "client");
+                book.Append(m.author, m.text, mine, quiet.IsChecked == true);
+                if (!mine && !book.Visible && quiet.IsChecked != true) BookLabel(true);
+            }
+            return;
+        }
         if (phone && PhoneMessage(m)) return;
         state = m.state;
         if (state == "ready") {
@@ -645,6 +689,7 @@ internal sealed class App : Forms.IWin32Window
         ticket.Clear();
         code.Text = "";
         if (!running) {
+            CloseBook();
             scope.Text = "";
             Choose(serving, phone);
             if (state == "closed") status.Text = "Сеанс завершён. Создайте новое приглашение.";
@@ -688,8 +733,12 @@ internal sealed class App : Forms.IWin32Window
         } else if (state == "waiting") {
             phase.Text = "Проверка пары";
             heading.Text = "Ожидаем\nподтверждения";
-            hint.Text = phone ? "Нажмите «Разрешить обмен» в Tunnel Assistant." : "Владелец второго ПК должен подтвердить соединение.";
+            hint.Text = phone ? "Нажмите «Разрешить обмен» в Tunnel Assistant." : "Второй участник должен подтвердить соединение.";
         } else {
+            if (m.notebook && !phone && book == null) {
+                book = new Notebook(window, text => Send(new { action = "note", text }));
+                Show(openBook, true);
+            }
             phase.Text = "WebRTC подключён";
             heading.Text = serving ? "Доступ\nразрешён" : state == "streaming" ? "Агент\nподключён" : "Всё готово\nк работе";
             hint.Text = serving ? "Клиент может использовать выбранные разрешения. Чтобы отозвать их, нажмите «Отключить»." :

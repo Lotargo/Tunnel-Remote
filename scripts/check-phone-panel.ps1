@@ -24,16 +24,16 @@ function Send-PanelFixture($data) {
 function Click-Control($name){
   $window.FindName($name).RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Button]::ClickEvent))
 }
-function Save-Layout($name){
-  $root=$window.Content
-  $root.Measure([Windows.Size]::new(920,610))
-  $root.Arrange([Windows.Rect]::new(0,0,920,610))
+function Save-Layout($name, $view=$window, $width=920, $height=610){
+  $root=$view.Content
+  $root.Measure([Windows.Size]::new($width,$height))
+  $root.Arrange([Windows.Rect]::new(0,0,$width,$height))
   $root.UpdateLayout()
   $drawing=New-Object Windows.Media.DrawingVisual
   $ctx=$drawing.RenderOpen()
-  $ctx.DrawRectangle($window.Background,$null,[Windows.Rect]::new(0,0,920,610))
+  $ctx.DrawRectangle($view.Background,$null,[Windows.Rect]::new(0,0,$width,$height))
   $ctx.Close()
-  $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new(920,610,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+  $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new($width,$height,96,96,[Windows.Media.PixelFormats]::Pbgra32)
   $bitmap.Render($drawing)
   $bitmap.Render($root)
   $encoder=New-Object Windows.Media.Imaging.PngBitmapEncoder
@@ -42,7 +42,32 @@ function Save-Layout($name){
   try{$encoder.Save($f)} finally{$f.Dispose()}
 }
 try {
-  Send-PanelFixture @{state='ready';addresses=@('127.0.0.1');version='0.17.0'}
+  $version=(Get-Content (Join-Path $PSScriptRoot '../package.json') -Raw | ConvertFrom-Json).version
+  $type.GetField('dark',$flags).SetValue($app,$true)
+  $type.GetMethod('ApplyTheme',$flags).Invoke($app,@())
+  Send-PanelFixture @{state='ready';addresses=@('127.0.0.1');version=$version}
+  $window.FindName('Quiet').IsChecked=$false
+  Save-Layout windows-client
+  Click-Control ToHost
+  Save-Layout windows-host
+  $window.FindName('Quiet').IsChecked=$true
+  foreach($st in 'starting','verify','waiting'){Send-PanelFixture @{state=$st;code='123456'}}
+  Send-PanelFixture @{state='connected';notebook=$true}
+  Save-Layout windows-connected
+  $book=$type.GetField('book',$flags).GetValue($app)
+  $sheet=$book.GetType().GetField('sheet',$flags).GetValue($book)
+  Send-PanelFixture @{state='note';author='client';text='Обновил настройки. Проверь, пожалуйста, открывается ли отчёт.'}
+  Send-PanelFixture @{state='note';author='host';text='Да, всё открылось. Спасибо!'}
+  Send-PanelFixture @{state='note';author='client';text='А на печати все столбцы видны?'}
+  $entries=$sheet.FindName('Entries').Children
+  for($i=0; $i -lt $entries.Count; $i++){
+    $label=$entries[$i].Children[0]
+    $label.Text=$label.Text -replace '\d\d:\d\d$',('14:3'+$i)
+  }
+  $sheet.FindName('Draft').Text='Сейчас проверю печать'
+  if($sheet.IsVisible){throw 'Quiet mode opened the notebook'}
+  Save-Layout windows-notebook $sheet 356 398
+  Send-PanelFixture @{state='closed'}
   Click-Control ToPhone
   Save-Layout phone-start
   foreach($st in 'starting','verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456'}}

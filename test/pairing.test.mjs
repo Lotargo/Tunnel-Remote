@@ -120,8 +120,14 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
       await assert.rejects(readFile(marker), { code: "ENOENT" });
       return;
     }
-    await host.next("connected");
-    await operator.next("connected");
+    await host.next("waiting");
+    assert.equal((await host.next("connected")).notebook, true);
+    assert.equal((await operator.next("connected")).notebook, true);
+    const note = "Проверка связи 📒\nВторая строка";
+    operator.send("note", { text: note });
+    for (const panel of [host, operator]) {
+      assert.deepEqual(await panel.next("note"), { state: "note", author: "client", text: note });
+    }
     // A connection without the local proof must not consume the agent slot.
     const { port } = JSON.parse(await readFile(marker, "utf8"));
     const probe = createConnection({ port, host: "127.0.0.1" });
@@ -137,6 +143,12 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
     const transport = new StdioClientTransport({ ...adapter, env });
     await client.connect(transport, { timeout: 10000 });
     await operator.next("streaming");
+    host.send("note", { text: "Вижу" });
+    operator.send("note", { text: "Продолжаю" });
+    const entries = async panel => [await panel.next("note"), await panel.next("note")];
+    const history = await entries(host);
+    assert.deepEqual(await entries(operator), history);
+    assert.deepEqual(history.map(entry => entry.text).sort(), ["Вижу", "Продолжаю"]);
     assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ["remote_info", "remote_list", "remote_read"]);
     const value = await client.callTool({ name: "remote_read", arguments: { path: "hello.txt" } });
     assert.equal(JSON.parse(value.content[0].text).text, "paired demo");

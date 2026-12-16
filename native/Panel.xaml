@@ -227,6 +227,9 @@
           </Viewbox>
           <TextBlock x:Name="Hint" Foreground="{DynamicResource Secondary}" TextWrapping="Wrap" FontSize="17"
                      MaxWidth="380" HorizontalAlignment="Left" Margin="0,19,0,0" LineHeight="26"/>
+          <CheckBox x:Name="Quiet" Margin="1,18,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center"
+                    Foreground="{DynamicResource Secondary}" FontSize="14" Content="Тихий режим"
+                    ToolTip="На этом ПК блокнот не откроется сам. Записи можно прочитать вручную. Подтверждения доступа остаются."/>
         </StackPanel>
         <Border Grid.Column="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Subtle}"
                 BorderThickness="1" CornerRadius="16" VerticalAlignment="Center">
@@ -301,6 +304,13 @@
               <TextBlock x:Name="Code" HorizontalAlignment="Center" FontFamily="{DynamicResource Mono}"
                          FontWeight="SemiBold" FontSize="50" Margin="0,14,0,0" AutomationProperties.Name="Код сверки"/>
               <TextBlock x:Name="Scope" Style="{StaticResource Small}" Margin="0,12,0,0"/>
+              <Button x:Name="OpenBook" Visibility="Collapsed" Height="42" Margin="0,18,0,0"
+                      BorderBrush="{DynamicResource Outline}" ToolTip="Записи видны обоим участникам до отключения">
+                <StackPanel Orientation="Horizontal">
+                  <Path Style="{StaticResource Line}" Margin="0,0,10,0" Data="M3,1 H15 V17 H3 Z M1,5 H5 M1,9 H5 M1,13 H5 M8,6 H12 M8,10 H11"/>
+                  <TextBlock x:Name="BookLabel" Text="Общий блокнот"/>
+                </StackPanel>
+              </Button>
             </StackPanel>
             <StackPanel x:Name="Picker" Visibility="Collapsed" Margin="0,10,0,0">
               <DockPanel>

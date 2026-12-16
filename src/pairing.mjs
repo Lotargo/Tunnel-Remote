@@ -11,6 +11,7 @@ import { loadProfile } from "./workspace.mjs";
 import { dialRtc, listenRtc, peerLine, validateStun } from "./rtc.mjs";
 import { lanEndpoint, readPairKey, serverOrigin } from "./rtc-signal.mjs";
 import { publishClient } from "./paired.mjs";
+import { notebookStream, noteText } from "./notebook.mjs";
 import { PhoneBridge } from "./phone-bridge.mjs";
 import packageInfo from "../package.json" with { type: "json" };
 
@@ -29,6 +30,7 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("queue"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
   z.strictObject({ action:z.literal("decision"), token:z.uuid(), allow:z.boolean() }),
   z.strictObject({ action: z.literal("confirm") }),
+  z.strictObject({ action: z.literal("note"), text: noteText }),
   z.strictObject({ action: z.literal("stop") }),
 ]);
 
@@ -116,6 +118,7 @@ export class PairSession {
     clearTimeout(this.timeout);
     this.listener?.close(this.peer);
     if (this.peer) {
+      this.book?.stdout.unpipe();
       this.peer.stdout.unpipe();
       this.child?.stdout.unpipe();
       this.peer.stdin.end();
@@ -135,12 +138,13 @@ export class PairSession {
       const details = parseInvitation(options.invite);
       this.timer(Math.min(ttl, details.expiry - Date.now()));
       const { peer, offer, answer } = await dialRtc(details.key, {
-        ...details, invitation: true, cancel: this.controller.signal,
+        ...details, invitation: true, notebook: !options.phone, cancel: this.controller.signal,
       });
       this.attach(peer, offer, answer);
       if (this.closed) return;
       const approval = await peerLine(peer).catch(() => null);
-      if (approval !== "APPROVED") return this.stop();
+      this.withBook = !this.phone && approval === "APPROVED_NOTES_V1";
+      if (!this.withBook && approval !== "APPROVED") return this.stop();
       this.approved = true;
       this.join();
       return;
@@ -176,6 +180,7 @@ export class PairSession {
     if (this.closed || this.peer) return peer.kill();
     this.listener?.seal();
     this.peer = peer;
+    if (this.role === "host") this.withBook = JSON.parse(offer).notebook === 1;
     peer.once("close", () => this.stop());
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
     this.emit("verify", { code: fingerprint(offer, answer) });
@@ -191,15 +196,30 @@ export class PairSession {
     child.once("error", () => this.stop("failed"));
     child.once("close", code => this.stop(code ? "failed" : "closed"));
     const status = createInterface({ input: child.stderr });
-    status.once("line", line => {
+    status.once("line", async line => {
       if (line !== "MCP_READY") return this.stop("failed");
       if (this.closed) return child.kill();
-      this.peer.stdin.write("APPROVED\n");
-      this.peer.stdout.pipe(child.stdin);
-      child.stdout.pipe(this.peer.stdin);
+      if (this.withBook) {
+        this.peer.stdin.write("APPROVED_NOTES_V1\n");
+        this.emit("waiting");
+        const ready = await peerLine(this.peer).catch(() => null);
+        if (this.closed || ready !== "NOTES_READY") return this.stop();
+      } else this.peer.stdin.write("APPROVED\n");
+      const channel = this.channel();
+      channel.stdout.pipe(child.stdin);
+      child.stdout.pipe(channel.stdin);
       this.timer(60 * 60000);
-      this.emit("connected");
+      this.emit("connected", { notebook: this.withBook });
     });
+  }
+  channel() {
+    if (!this.withBook) return this.peer;
+    this.book = notebookStream(this.peer, this.role,
+      (author, text) => this.emit("note", { author, text }), () => this.stop("failed"));
+    return this.book;
+  }
+  post(text) {
+    if (!this.closed) this.book?.post(text);
   }
   join() {
     if (this.closed || !this.confirmed) return;
@@ -210,7 +230,10 @@ export class PairSession {
       return;
     }
     this.timer(60 * 60000);
-    void publishClient(this.peer, this.controller.signal, state => this.emit(state))
+    void publishClient(this.channel(), this.controller.signal, state => {
+      if (this.withBook && state === "connected") this.peer.stdin.write("NOTES_READY\n");
+      this.emit(state, { notebook: this.withBook });
+    })
       .catch(() => this.stop("failed"));
   }
 }
@@ -232,6 +255,7 @@ export async function panelEngine() {
         action = request.parse(JSON.parse(line));
       } catch { session?.stop(); send({ state: "failed" }); continue; }
       if (action.action === "stop") session?.stop();
+      else if (action.action === "note") session?.post(action.text);
       else if (action.action === "confirm") session?.confirm();
       else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
       else if (!session || session.closed) {

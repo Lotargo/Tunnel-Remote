@@ -15,7 +15,9 @@ export function buildApp(dir, development = false) {
     ...["WindowsBase", "PresentationCore", "PresentationFramework"].map(lib =>
       "/r:" + join(process.env.SystemRoot, "Microsoft.NET/Framework64/v4.0.30319/WPF", lib + ".dll")),
     "/resource:" + join(root, "native/Panel.xaml") + ",Panel.xaml",
-    ...(development ? ["/define:LOCAL_DEV"] : []), "/out:" + join(dir, name), join(root, "native/App.cs"),
+    "/resource:" + join(root, "native/Notebook.xaml") + ",Notebook.xaml",
+    ...(development ? ["/define:LOCAL_DEV"] : []), "/out:" + join(dir, name),
+    join(root, "native/App.cs"), join(root, "native/Notebook.cs"),
   ], { stdio: "inherit", windowsHide: true });
   cpSync(join(root, "native/fonts"), join(dir, "runtime/fonts"), { recursive: true });
   return name;

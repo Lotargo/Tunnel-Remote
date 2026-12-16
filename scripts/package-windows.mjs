@@ -96,7 +96,8 @@ try {
     "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm"];
   documents.push("android/assistant/README.md", "android/lab/README.md", "android/lists/ListsActivity.java",
     "docs/assets/tunnel-remote.svg", "docs/assets/windows-sessions.png", "docs/assets/windows-host.png",
-    "docs/assets/windows-client.png", "docs/assets/android-home.png", "docs/assets/android-chat.png");
+    "docs/assets/windows-client.png", "docs/assets/windows-connected.png", "docs/assets/windows-notebook.png",
+    "docs/assets/android-home.png", "docs/assets/android-chat.png");
   for (const name of documents) {
     await mkdir(dirname(join(stage, name)), { recursive: true });
     await copyFile(join(root, name), join(stage, name));
