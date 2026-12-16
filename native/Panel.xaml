@@ -248,6 +248,14 @@
           </Border.Style>
           <StackPanel>
             <StackPanel x:Name="Client">
+              <StackPanel x:Name="PhoneNetwork" Visibility="Collapsed">
+                <TextBlock Text="Способ подключения" Style="{StaticResource Label}"/>
+                <ComboBox x:Name="PhoneMode" AutomationProperties.Name="Сеть телефона" SelectedIndex="0">
+                  <ComboBoxItem Content="Интернет · автоматически"/>
+                  <ComboBoxItem Content="Локальная сеть"/>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel x:Name="IncomingGroup">
               <TextBlock Text="Приглашение" FontSize="20" Style="{StaticResource Label}" Margin="0,0,0,17"/>
               <Border Style="{StaticResource Field}" Height="50">
                 <DockPanel>
@@ -260,6 +268,7 @@
                   <TextBox x:Name="Incoming" AutomationProperties.Name="Приглашение" MaxLength="1200" Tag="Строка приглашения"/>
                 </DockPanel>
               </Border>
+              </StackPanel>
               <DockPanel Margin="1,18,0,0">
                 <Path Stroke="{DynamicResource Secondary}" StrokeThickness="1.4" Margin="0,3,11,0" VerticalAlignment="Top"
                       Data="M8,1 L15,4 V8 Q15,13 8,17 Q1,13 1,8 V4 Z M5,8 L7,10 11,6"/>

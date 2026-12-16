@@ -30,7 +30,7 @@ internal sealed class App : Forms.IWin32Window
     readonly TextBlock pickerInfo;
     readonly string[] providers = { "codex", "opencode", "agy" };
     bool phone, loading, linking;
-    string phoneMode, deviceConfig;
+    string phoneMode, deviceConfig, phoneRoute = "WebRTC";
     int revision;
     string project = "", listInfo = "", reviewToken;
     SessionRow[] sessions = new SessionRow[0];
@@ -192,6 +192,7 @@ internal sealed class App : Forms.IWin32Window
         toClient.Click += delegate { Choose(false); };
         toHost.Click += delegate { Choose(true); };
         toPhone.Click += delegate { Choose(false, true); };
+        Get<ComboBox>("PhoneMode").SelectionChanged += delegate { if (phone && !running) Choose(false, true); };
         Get<Button>("Paste").Click += delegate {
             try {
                 string text = Clipboard.GetText().Trim();
@@ -265,8 +266,10 @@ internal sealed class App : Forms.IWin32Window
     void Countdown()
     {
         long left = Math.Max(0, (expiry - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000);
-        phase.Text = String.Format("Ожидаем клиента   {0}:{1:00}", left / 60, left % 60);
+        phase.Text = String.Format(phone ? "Ожидаем телефон   {0}:{1:00}" : "Ожидаем клиента   {0}:{1:00}", left / 60, left % 60);
     }
+
+    bool PhoneInternet { get { return phone && Get<ComboBox>("PhoneMode").SelectedIndex == 0; } }
 
     void Choose(bool isHost, bool isPhone = false)
     {
@@ -280,17 +283,21 @@ internal sealed class App : Forms.IWin32Window
         toClient.Tag = isHost || phone ? "" : "selected";
         toPhone.Tag = phone ? "selected" : "";
         Show(Get<StackPanel>("Client"), !isHost);
+        Show(Get<StackPanel>("PhoneNetwork"), phone);
+        Show(Get<StackPanel>("IncomingGroup"), !PhoneInternet);
         Show(Get<StackPanel>("Host"), isHost);
         Show(Get<StackPanel>("Live"), false);
         Show(warning, false);
         Show(adapter, !isHost && !phone);
-        action.Text = isHost ? "Создать приглашение" : "Подключиться";
+        action.Text = isHost || PhoneInternet ? "Создать приглашение" : "Подключиться";
         heading.Text = isHost ? "Открыть доступ\nк этому ПК" : "Подключиться\nк другому ПК";
         hint.Text = isHost ? "Выберите, что будет доступно агенту. Подключение потребует вашего подтверждения." :
             "На другом компьютере выберите «Хост» и создайте приглашение. Вставьте его в поле справа.";
         if (phone) {
             heading.Text = "Подключить\nтелефон";
-            hint.Text = "В Tunnel Assistant нажмите «Подключить ПК», создайте приглашение и вставьте его сюда. После сверки кода выберите агента и чат.";
+            phoneRoute = "WebRTC";
+            hint.Text = PhoneInternet ? "Создайте приглашение для Tunnel Assistant. Если прямое соединение WebRTC недоступно, подключимся через OpenTunnel." :
+                "В общей сети Wi-Fi откройте Tunnel Assistant, нажмите «Подключить ПК» и создайте локальное приглашение. Вставьте его сюда.";
         }
         if (state != null) status.Text = "Готов к подключению";
         Get<ScrollViewer>("Body").ScrollToTop();
@@ -410,7 +417,7 @@ internal sealed class App : Forms.IWin32Window
             Grid.SetColumnSpan(stop, 1);
             stop.Margin = new Thickness(0,0,8,0);
             heading.Text = "Выберите\nсессию";
-            status.Text = "Телефон подключён  ·  Список виден только на этом ПК";
+            status.Text = phoneRoute + "  ·  Список виден только на этом ПК";
             Scan();
         } else if (m.state == "sessions") {
             if (state != "phoneReady" || m.revision != revision) return true;
@@ -449,7 +456,7 @@ internal sealed class App : Forms.IWin32Window
             }
             Show(scope, true);
             status.Text = (phoneMode == "queue" ? "Очередь Codex  ·  " : phoneMode == "observe" ? "Только просмотр  ·  " : "") +
-                "WebRTC  ·  До 15 минут с создания приглашения";
+                phoneRoute + "  ·  До 15 минут";
         } else if (m.state == "approval" && state == "bridgeActive") {
             reviewToken = m.token;
             Get<TextBlock>("ReviewTitle").Text = m.title;
@@ -462,7 +469,7 @@ internal sealed class App : Forms.IWin32Window
                 reviewToken = null;
                 Show(Get<StackPanel>("Approval"), false);
                 Get<TextBlock>("ReviewData").Text = "";
-                status.Text = "Телефон подключён  ·  WebRTC";
+                status.Text = "Телефон подключён  ·  " + phoneRoute;
             }
         } else return false;
         return true;
@@ -584,6 +591,11 @@ internal sealed class App : Forms.IWin32Window
                 else Send(new { action = "confirm" });
                 grantNotebook.IsEnabled = false;
             }
+            return;
+        }
+        if (PhoneInternet) {
+            start.IsEnabled = false;
+            Send(new { action = "phoneInvite" });
             return;
         }
         if (!serving) {
@@ -721,7 +733,8 @@ internal sealed class App : Forms.IWin32Window
             else if (state == "expired") Warn("Время истекло. Создайте новое приглашение.");
             else if (state == "denied") Warn("Сервер отклонил ключ. Проверьте разрешение и версию сервера.");
             else if (state == "busy") Warn("Этот ключ уже используется другим хостом.");
-            else if (state == "internetError") Warn("Не удалось подключиться через Интернет. Проверьте доступ к OpenTunnel. В общей сети можно выбрать локальный адрес хоста.");
+            else if (state == "internetError") Warn("Не удалось подключиться через интернет. Проверьте доступ к OpenTunnel. " +
+                (phone ? "В общей сети выберите «Локальная сеть»." : "В общей сети можно выбрать локальный адрес хоста."));
             else if (state == "phoneError") Warn("Нужен Tunnel Assistant 0.3.0 с поддержкой трансляции. Проверьте приглашение.");
             else if (state == "bridgeLost") Warn("Связь с агентом потеряна. Проверьте задачу на ПК перед повторным подключением.");
             else Warn(serving ? "Не удалось открыть сеанс. Проверьте профиль доступа, сеть и папку runtime." :
@@ -741,7 +754,7 @@ internal sealed class App : Forms.IWin32Window
         if (state == "starting" || state == "offline") {
             heading.Text = state == "offline" ? "Сервер пока\nнедоступен" : "Устанавливаем\nсоединение";
             hint.Text = state == "offline" ? "Повторяем подключение до истечения приглашения." :
-                m.internet && serving ? "Готовим приглашение через OpenTunnel. При первом запуске выпуск сертификата может занять несколько минут." :
+                m.internet && (serving || phone) ? "Готовим приглашение через OpenTunnel. При первом запуске выпуск сертификата может занять несколько минут." :
                 m.internet ? "Проверяем прямое соединение. Если оно недоступно, подключимся через OpenTunnel." : "Проверяем настройки WebRTC.";
             phase.Text = "Подключение";
             scope.Text = serving ? path.Text : "";
@@ -749,12 +762,14 @@ internal sealed class App : Forms.IWin32Window
             expiry = m.expiry;
             Countdown();
             timer.Start();
-            heading.Text = "Приглашение\nдля клиента";
-            hint.Text = "Передайте строку по доверенному каналу. На другом ПК выберите «Клиент» и вставьте её в поле приглашения.";
+            heading.Text = phone ? "Приглашение\nдля телефона" : "Приглашение\nдля клиента";
+            hint.Text = phone ? "Передайте строку на телефон по доверенному каналу. В Tunnel Assistant нажмите «Подключить ПК», вставьте приглашение и подключитесь через интернет." :
+                "Передайте строку по доверенному каналу. На другом ПК выберите «Клиент» и вставьте её в поле приглашения.";
             ticket.Text = m.invite;
-            scope.Text = m.scope + Environment.NewLine + path.Text;
+            scope.Text = phone ? m.scope : m.scope + Environment.NewLine + path.Text;
         } else if (verify) {
             incoming.Clear();
+            if (phone) phoneRoute = route ?? "WebRTC";
             phase.Text = route ?? "Код сверки";
             heading.Text = phone ? "Сверьте код\nс телефоном" : "Сверьте код\nна обоих ПК";
             hint.Text = "Подтвердите соединение, только если все шесть цифр совпадают. Если коды разные, отклоните запрос.";

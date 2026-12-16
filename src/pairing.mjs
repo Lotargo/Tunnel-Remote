@@ -24,6 +24,7 @@ const request = z.discriminatedUnion("action", [
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
     stun: z.string().max(255).optional(), internet: z.boolean().optional() }),
   z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional() }),
+  z.strictObject({ action: z.literal("phoneInvite") }),
   z.strictObject({ action:z.literal("sessions"), provider:z.enum(["codex","opencode","agy"]),
     folder:path.optional(), revision:z.number().int().positive() }),
   z.strictObject({ action:z.literal("bridge"), token:z.uuid() }),
@@ -135,9 +136,16 @@ export class PairSession {
   }
   async start(options) {
     this.role = options.action;
-    const internet = !!options.internet || !!options.invite?.startsWith("TR2|");
+    const internet = options.action === "phoneInvite" || !!options.internet || !!options.invite?.startsWith("TR2|");
     this.emit("starting", { internet });
     this.timer(ttl);
+    if (options.action === "phoneInvite") {
+      // The PC publishes the route but remains the MCP client. No host profile
+      // or paired adapter is exposed to the phone.
+      this.role = "client";
+      this.phone = new PhoneBridge(this);
+      return this.inviteInternet("Tunnel Assistant для Android");
+    }
     if (this.role === "client") {
       if (options.phone) this.phone = new PhoneBridge(this);
       const details = parseInvitation(options.invite);
@@ -148,24 +156,13 @@ export class PairSession {
         ...details, invitation: true, notebook: !options.phone, cancel: this.controller.signal,
       });
       this.attach(peer, offer, answer, transport);
-      if (this.closed) return;
-      const approval = await peerLine(peer).catch(() => null);
-      this.notebookAgent = !this.phone && approval === "APPROVED_NOTES_AGENT_V1";
-      this.withBook = this.notebookAgent || (!this.phone && approval === "APPROVED_NOTES_V1");
-      if (!this.withBook && approval !== "APPROVED") return this.stop();
-      this.approved = true;
-      this.join();
-      return;
+      return this.waitForApproval();
     }
     const scope = await prepare(options, this);
     const { endpoint, hostKey, bind, stun } = options;
     if (options.internet) {
       if (endpoint || hostKey || bind || stun) throw new Error("Выберите один режим сети.");
-      return hostInternet(this.controller.signal, (invite, expiry) => {
-        this.timer(expiry - Date.now());
-        this.emit("inviting", { invite, scope, expiry });
-      }, ({ peer, offer, answer, transport }) => this.attach(peer, offer, answer, transport))
-        .catch(() => { if (!this.peer || this.transport === "relay") this.stop("internetError"); });
+      return this.inviteInternet(scope);
     }
     if (endpoint ? (!hostKey || bind) : (hostKey || !bind || !addresses().includes(bind))) {
       throw new Error("Проверьте параметры сети.");
@@ -191,6 +188,25 @@ export class PairSession {
     });
     if (this.closed) return this.listener.close();
     if (bind) this.emit("inviting", { invite: template.replace("|lan|", "|" + this.listener.target + "|"), scope, expiry });
+  }
+  inviteInternet(scope) {
+    return hostInternet(this.controller.signal, (invite, expiry) => {
+      this.timer(expiry - Date.now());
+      this.emit("inviting", { invite, scope, expiry });
+    }, ({ peer, offer, answer, transport }) => {
+      this.attach(peer, offer, answer, transport);
+      if (this.phone) void this.waitForApproval().catch(() => this.stop("phoneError"));
+    }, {phone: !!this.phone})
+      .catch(() => { if (!this.peer || this.transport === "relay") this.stop("internetError"); });
+  }
+  async waitForApproval() {
+    if (this.closed) return;
+    const approval = await peerLine(this.peer).catch(() => null);
+    this.notebookAgent = !this.phone && approval === "APPROVED_NOTES_AGENT_V1";
+    this.withBook = this.notebookAgent || (!this.phone && approval === "APPROVED_NOTES_V1");
+    if (!this.withBook && approval !== "APPROVED") return this.stop();
+    this.approved = true;
+    this.join();
   }
   attach(peer, offer, answer, transport) {
     if (this.closed || this.peer) return peer.kill();

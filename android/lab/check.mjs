@@ -79,7 +79,6 @@ if (assistant && process.argv.includes("--local")) {
 }
 
 const home = mkdtempSync(join(dir, "run-"));
-const marker = join(home, "active.pair-session");
 const env = { ...process.env, TR_RTC_LOOPBACK_ONLY: "1", TUNNEL_REMOTE_DATA_DIR: home };
 const discover = assistant && process.argv.includes("--discover");
 const currentDevice = assistant && process.argv.includes("--current-device");
@@ -90,6 +89,15 @@ const keepAuto = automatic && process.argv.includes("--keep-auto");
 if (automatic) assert.ok(devices && process.argv.includes("--with-controls") && !current);
 const queueFixture = assistant && (devices || process.argv.includes("--queue-fixture"));
 const embedded = assistant && (current || discover || queueFixture || process.argv.includes("--panel"));
+const internet = process.argv.includes("--internet");
+if (internet) {
+  assert.ok(embedded && !current && !discover && process.env.TR_INTERNET_TEST_DIR,
+    "Use --assistant --panel or --queue-fixture with an isolated TR_INTERNET_TEST_DIR");
+  env.TUNNEL_REMOTE_DATA_DIR = resolve(process.env.TR_INTERNET_TEST_DIR);
+  delete env.TR_RTC_LOOPBACK_ONLY;
+}
+const marker = join(env.TUNNEL_REMOTE_DATA_DIR, "active.pair-session");
+const deviceMarker = join(env.TUNNEL_REMOTE_DATA_DIR, "android.pair-session");
 if (current) {
   assert.ok(/^[\da-f-]{36}$/i.test(process.env.CODEX_THREAD_ID || ""),"Run inside the selected Codex chat");
   if (currentDevice) {
@@ -128,7 +136,7 @@ const send = (action, fields = {}) => panel.stdin.write(JSON.stringify({ action,
 const next = async state => {
   let timeout;
   const result = await Promise.race([lines.next(), new Promise((_, reject) => {
-    timeout = setTimeout(() => reject(new Error("Timed out waiting for " + state)), 30000);
+    timeout = setTimeout(() => reject(new Error("Timed out waiting for " + state)), state === "inviting" ? 300000 : 50000);
   })]).finally(() => clearTimeout(timeout));
   assert.ok(!result.done);
   const msg = JSON.parse(result.value);
@@ -355,12 +363,7 @@ async function checkRoundtrip({draft,answer,code}) {
   }
   throw new Error("No matching Android reply in eight minutes");
 }
-async function check() {
-  const adapter = (await next("ready")).mcp;
-  const draft = roundtrip ? "'" + challenge.draft + "'" : "TunnelFixture";
-  const share = assistant ? ["-a", "android.intent.action.SEND", "-t", "text/plain", "--es", "android.intent.extra.TEXT", draft] : [];
-  call("shell", "am", "start", ...reset, "-W", "-n", activity, ...share);
-  if (assistant) tap(await screen(/^Подключить ПК$/), /^Подключить ПК$/);
+async function localPair() {
   const create = /^Создать приглашение/;
   tap(await screen(create), create);
   const nodes = await screen(/^TR1\|/);
@@ -374,6 +377,40 @@ async function check() {
   const { code } = await next("verify");
   call("forward", "--remove", forward);
   forward = null;
+  return code;
+}
+async function internetPair() {
+  send("phoneInvite");
+  await next("starting");
+  const {invite} = await next("inviting");
+  assert.ok(/^TRP1\|[a-z0-9]+\|phone\.[a-z0-9-]+\.opentunnel\.xyz\|[\w-]{43}\|[\w-]{43}$/.test(invite));
+  const join = /^Подключиться через интернет$/;
+  await screen(join);
+  const field = call("exec-out", "uiautomator", "dump", "/dev/tty")
+    .match(/resource-id="pcInvite"[^>]+bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  assert.ok(field);
+  focus();
+  const [left,top,right,bottom] = field.slice(1).map(Number);
+  call("shell","input","tap",String((left+right)>>1),String((top+bottom)>>1));
+  await sleep(600);
+  focus();
+  execFileSync(adb, ["-P","5051","-s","emulator-5582","shell","-T"], {
+    input: "input text '" + invite + "'\n", timeout: 20000, windowsHide: true,
+  });
+  tap(await screen(join),join);
+  const {code, transport} = await next("verify");
+  console.log("Phone route:", transport);
+  assert.match(transport, /^(direct|relay)$/);
+  if (process.env.TR_EXPECT_ROUTE) assert.equal(transport, process.env.TR_EXPECT_ROUTE);
+  return code;
+}
+async function check() {
+  const adapter = (await next("ready")).mcp;
+  const draft = roundtrip ? "'" + challenge.draft + "'" : "TunnelFixture";
+  const share = assistant ? ["-a", "android.intent.action.SEND", "-t", "text/plain", "--es", "android.intent.extra.TEXT", draft] : [];
+  call("shell", "am", "start", ...reset, "-W", "-n", activity, ...share);
+  if (assistant) tap(await screen(/^Подключить ПК$/), /^Подключить ПК$/);
+  const code = internet ? await internetPair() : await localPair();
   const verify = await screen(/^\d{3} \d{3}$/);
   assert.ok(verify.some(n => n[1] === code.slice(0, 3) + " " + code.slice(3)), "Fingerprint mismatch");
   send("confirm");
@@ -428,8 +465,8 @@ async function check() {
       const result = await screen({test:v=>v===expected,source:"queue reply"});
       tap(result,/^Отключить ПК$/);
       await next("closed");
-      for (let i=0;i<30 && existsSync(join(home,"android.pair-session"));i++) await sleep(100);
-      assert.ok(!existsSync(join(home,"android.pair-session")),"Device channel remained available");
+      for (let i=0;i<30 && existsSync(deviceMarker);i++) await sleep(100);
+      assert.ok(!existsSync(deviceMarker),"Device channel remained available");
       console.log("Integrated queue: selected session, send, matched response and disconnect passed");
       return;
     }

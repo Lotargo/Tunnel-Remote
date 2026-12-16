@@ -53,12 +53,14 @@
     <article id="pairing" hidden>
       <h2 id="pairTitle">Подключение к ПК</h2>
       <p id="pairHint"></p>
+      <input id="pcInvite" type="password" maxlength="256" placeholder="Приглашение с ПК" autocomplete="off" spellcheck="false" aria-label="Приглашение с ПК" hidden>
       <div id="ticket"></div>
       <label id="deviceOption" hidden><input type="checkbox" id="allowDevice">Запросы к устройству</label>
       <p id="deviceHelp" hidden>По умолчанию каждый запрос требует подтверждения.</p>
       <button id="chooseAuto" hidden>Без подтверждений</button>
       <p id="autoHelp" hidden>Выберите одно приложение до отключения ПК.</p>
       <button id="pairAction" class="primary">Создать приглашение</button>
+      <button id="localPair" hidden>Создать приглашение в локальной сети</button>
       <button id="cancelPair">Отмена</button>
     </article>
     <article id="conversation" aria-live="polite" hidden>
@@ -96,6 +98,7 @@
   <script src="activity.js"></script>
   <script src="attachment.js"></script>
   <script src="channel.js"></script>
+  <script src="internet.js"></script>
   <script src="device.js"></script>
   <script src="assistant.js"></script>
 </body>

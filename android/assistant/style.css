@@ -53,6 +53,7 @@ time { margin-left:auto; font:600 12px Mono,monospace; color:var(--muted) }
 #ticket:not(:empty) { font: 600 14px/1.6 Mono,monospace; overflow-wrap: anywhere; background: var(--surface); padding: 16px; margin-bottom: 20px; border-radius: 14px; user-select: all }
 #ticket.code:not(:empty) { font-size: 38px; text-align: center }
 #pairing button { width: 100%; margin-top: 8px }
+#pcInvite { display: block; width: 100%; min-height: 48px; font: inherit; color: inherit; background: var(--surface); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line) }
 #deviceOption:not([hidden]) { display:flex; align-items:center; gap:10px; padding:10px 0; font-weight:600 }
 #allowDevice { width:20px; height:20px; accent-color:var(--key); margin:0 }
 #deviceHelp { margin:0 0 10px; font-size:13px }

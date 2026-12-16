@@ -99,7 +99,8 @@ try {
     "docs/assets/windows-client.png", "docs/assets/windows-connected.png", "docs/assets/windows-notebook.png", "docs/assets/windows-relay.png",
     "docs/assets/windows-agent-grant.png", "docs/assets/windows-agent-access.png",
     "docs/assets/windows-agent-notebook.png", "docs/assets/windows-agent-revoked.png",
-    "docs/assets/android-home.png", "docs/assets/android-chat.png");
+    "docs/assets/android-home.png", "docs/assets/android-internet.png", "docs/assets/android-chat.png",
+    "docs/assets/windows-phone-internet.png");
   for (const name of documents) {
     await mkdir(dirname(join(stage, name)), { recursive: true });
     await copyFile(join(root, name), join(stage, name));

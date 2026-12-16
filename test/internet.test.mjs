@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
-import { createServer, connect } from "node:tls";
-import { parseInternet, selectRoute } from "../src/internet.mjs";
+import { createServer, connect, rootCertificates } from "node:tls";
+import { authenticatePhone, parseInternet, phoneInvitation, selectRoute } from "../src/internet.mjs";
 import { peerLine } from "../src/rtc.mjs";
 
 test("TR2 accepts only fresh invitations for the pairing route and binds the route to the key", () => {
@@ -36,6 +36,27 @@ async function sockets(t) {
   t.after(() => { host.destroy(); client.destroy(); server.close(); });
   return [client, host];
 }
+
+test("phone proof is fresh, role-specific and bound to the invitation", {timeout: 5000}, async t => {
+  const time = Math.floor(Date.now()/1000 + 240).toString(36);
+  const name = "phone.example.opentunnel.xyz";
+  const details = phoneInvitation(name, rootCertificates[0], time);
+  assert.throws(() => parseInternet(details.invite));
+  assert.throws(() => phoneInvitation("pair.example.opentunnel.xyz", rootCertificates[0], time));
+  assert.notEqual(details.context, phoneInvitation(name, rootCertificates[1], time).context);
+  const [android, pc] = await sockets(t);
+  const read = () => peerLine({stdout:android});
+  const first = authenticatePhone(pc, details);
+  const challenge = await read();
+  const proof = role => createHmac("sha256", details.key).update([role,details.context,challenge].join("|")).digest("hex");
+  android.write(proof("android") + "\n");
+  assert.equal(await first, proof("windows"));
+  assert.equal(await read(), proof("windows"));
+  const replay = authenticatePhone(pc, details);
+  assert.notEqual(await read(), challenge);
+  android.write(proof("android") + "\n");
+  await assert.rejects(replay, /Invalid phone proof/);
+});
 
 function ice(outcome) {
   return role => {
@@ -79,6 +100,20 @@ for (const [left, right, expected] of [
     }
   });
 }
+
+test("a phone offer excludes PC notebook features and retains the relay after ICE fails", {timeout:5000}, async t => {
+  const [pc, android] = await sockets(t);
+  const binding = randomBytes(32).toString("hex");
+  const negotiation = selectRoute(pc, true, t.signal, ice("blocked"), binding);
+  const read = () => peerLine({stdout:android});
+  assert.deepEqual(JSON.parse(await read()), {type:"offer"});
+  android.write('{"type":"answer"}\n');
+  assert.equal(await read(), "RELAY");
+  android.write("RELAY\nAPPROVED\n");
+  const result = await negotiation;
+  assert.equal(result.transport, "relay");
+  assert.equal(await peerLine(result.peer), "APPROVED");
+});
 
 test("a mismatched probe aborts both ends without falling back", { timeout: 5000 }, async t => {
   const [client, host] = await sockets(t);

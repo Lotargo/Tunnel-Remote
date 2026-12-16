@@ -38,7 +38,7 @@ test("Automatic access is chosen locally before pairing and can only be revoked 
   const context = {$,ticket:{},pairAction:{},Phone:{sealAccess:v=>events.push(v),revokeAuto:()=>events.push("off")},
     native:v=>events.push(v),back(){},update(){},notice(){},connection:{code:"123456",dc:{readyState:"open",send(){}}}};
   const api = runInNewContext(js.slice(js.indexOf("function renderAuto"),js.indexOf("function disconnect"))+
-    js.slice(js.indexOf("function verify("),js.indexOf('$("send").onclick'))+"\n({verify,receive})",context);
+    js.slice(js.indexOf("function routeName("),js.indexOf('$("send").onclick'))+"\n({verify,receive})",context);
   api.verify(context.connection);
   $("chooseAuto").onclick();
   assert.deepEqual(events,[]);

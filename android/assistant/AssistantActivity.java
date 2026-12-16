@@ -31,7 +31,7 @@ public final class AssistantActivity extends Activity {
     private String utterance, shared;
     private byte[] saving;
     private boolean ready, foreground, listening, ttsReady, awaitingOffer;
-    private volatile Invitation session;
+    private volatile Closeable session;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -95,14 +95,14 @@ public final class AssistantActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface public void sealAccess(boolean useSelection) {
-            Invitation current = session;
+            Closeable current = session;
             runOnUiThread(() -> {
                 if (current != null && session == current) review.seal(useSelection);
             });
         }
         @JavascriptInterface public void revokeAuto() { runOnUiThread(review::revoke); }
         @JavascriptInterface public void review(String token, String action, String value) {
-            Invitation current = session;
+            Closeable current = session;
             runOnUiThread(() -> {
                 if (current != null && session == current) review.begin(token,action,value);
             });
@@ -163,8 +163,8 @@ public final class AssistantActivity extends Activity {
                                 .putExtra(Intent.EXTRA_TITLE, "Tunnel.txt"), SAVE);
                             break;
                         case "copy":
-                            if (session != null) {
-                                ClipData clip = ClipData.newPlainText("Tunnel", session.text);
+                            if (session instanceof Invitation) {
+                                ClipData clip = ClipData.newPlainText("Tunnel", ((Invitation)session).text);
                                 PersistableBundle flags = new PersistableBundle();
                                 flags.putBoolean("android.content.extra.IS_SENSITIVE", true);
                                 clip.getDescription().setExtras(flags);
@@ -177,6 +177,7 @@ public final class AssistantActivity extends Activity {
                                 .addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), FILE);
                             break;
                         case "pair": pair(); break;
+                        case "internet": internet(value); break;
                         case "battery":
                             int charge = getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
                             emit("result", charge >= 0 && charge <= 100 ? "Заряд батареи " + charge + " %" : "Уровень заряда недоступен.");
@@ -191,8 +192,17 @@ public final class AssistantActivity extends Activity {
             });
         }
         @JavascriptInterface public void answer(String sdp) {
-            Invitation current = session;
-            if (current != null && sdp != null) current.reply(sdp);
+            Closeable current = session;
+            if (current instanceof Invitation && sdp != null) ((Invitation)current).reply(sdp);
+            if (current instanceof InternetLink) ((InternetLink)current).answer(sdp);
+        }
+        @JavascriptInterface public void route(boolean direct) {
+            Closeable current = session;
+            if (current instanceof InternetLink) ((InternetLink)current).route(direct);
+        }
+        @JavascriptInterface public boolean relay(String bytes) {
+            Closeable current = session;
+            return current instanceof InternetLink && ((InternetLink)current).write(bytes);
         }
         @JavascriptInterface public void disconnect() { runOnUiThread(() -> closeSession(false)); }
     }
@@ -351,14 +361,44 @@ public final class AssistantActivity extends Activity {
         }
     }
 
+    private void internet(String ticket) {
+        if (session != null) return;
+        InternetLink link = new InternetLink();
+        session = link;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page.postDelayed(() -> { if (session == link) closeSession(true); }, 15 * 60000);
+        new Thread(() -> {
+            try {
+                link.exchange(ticket, EMULATOR, (event, data) -> {
+                    // Bound the queue even when the WebView pauses or a peer floods it.
+                    java.util.concurrent.CountDownLatch delivered = new java.util.concurrent.CountDownLatch(1);
+                    runOnUiThread(() -> {
+                        if (session != link || !ready || isDestroyed()) { delivered.countDown(); return; }
+                        page.evaluateJavascript("receive(" + JSONObject.quote(event) + "," +
+                            JSONObject.quote(data) + ")", ignored -> delivered.countDown());
+                    });
+                    if (!delivered.await(15, java.util.concurrent.TimeUnit.SECONDS) || session != link)
+                        throw new IOException();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (session == link) {
+                        closeSession(false);
+                        emit("internetClosed", "");
+                    }
+                });
+            } finally { link.close(); }
+        }, "phone-internet").start();
+    }
+
     private void closeSession(boolean notify) {
         review.disconnected();
         switchUntil = 0;
-        Invitation current = session;
+        Closeable current = session;
         session = null;
         awaitingOffer = false;
         if (current != null) {
-            current.close();
+            try { current.close(); } catch (IOException ignored) {}
             if (notify) emit("stop", "");
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         }

@@ -1,4 +1,5 @@
-import { hkdfSync, randomBytes } from "node:crypto";
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual, X509Certificate } from "node:crypto";
+import { createServer as createLocalServer } from "node:net";
 import { once } from "node:events";
 import { connect, createServer } from "node:tls";
 import { withProfile } from "./host.mjs";
@@ -51,18 +52,19 @@ async function localDescription(peer, type) {
 
 // Commit exactly one transport before showing the code. The relay and ICE
 // control bytes never enter the MCP stream. A bad handshake is always fatal.
-export async function selectRoute(socket, caller, signal, launch = startPeer) {
+export async function selectRoute(socket, caller, signal, launch = startPeer, phoneBinding) {
   signal.throwIfAborted();
   const relay = relayPeer(socket);
-  socket.disableRenegotiation();
-  const binding = socket.exportKeyingMaterial(32, "EXPORTER-Tunnel-Remote-PC-v2").toString("hex");
+  if (!phoneBinding) socket.disableRenegotiation();
+  const binding = phoneBinding ?? socket.exportKeyingMaterial(32, "EXPORTER-Tunnel-Remote-PC-v2").toString("hex");
   const peer = launch(caller ? "offer" : "answer", stun, true);
   const cancel = () => { peer.kill(); socket.destroy(); };
   signal.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(cancel, 35000);
   let iceTimer;
   try {
-    const offer = caller ? JSON.stringify({ ...await localDescription(peer, "offer"), notebook: 1, notebookAgent: 1 })
+    const features = phoneBinding ? {} : { notebook: 1, notebookAgent: 1 };
+    const offer = caller ? JSON.stringify({ ...await localDescription(peer, "offer"), ...features })
       : await peerLine(relay);
     const request = JSON.parse(offer);
     if (request.type !== "offer") throw new Error("Invalid offer");
@@ -133,19 +135,56 @@ export async function dialInternet({ hostname, key }, signal) {
   }
 }
 
-export function hostInternet(signal, ready, connected) {
+// The OpenTunnel SDK terminates Android's TLS connection inside this process.
+// Android also pins the public key from the invitation before proving possession
+// of the one-time secret. A fresh challenge binds the ICE probes and short code.
+export function phoneInvitation(hostname, certificate, time) {
+  if (!/^phone\.[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.opentunnel\.xyz$/.test(hostname)) throw new Error("Invalid phone route");
+  const publicKey = new X509Certificate(certificate).publicKey.export({ type: "spki", format: "der" });
+  const pin = createHash("sha256").update(publicKey).digest("base64url");
+  const key = randomBytes(32);
+  const context = ["TRP1", time, hostname, pin].join("|");
+  return { invite: context + "|" + key.toString("base64url"), expiry: parseInt(time, 36) * 1000, key, context };
+}
+
+export async function authenticatePhone(socket, { key, context }) {
+  const challenge = randomBytes(32).toString("hex");
+  const input = context + "|" + challenge;
+  const proof = role => createHmac("sha256", key).update(role + "|" + input).digest("hex");
+  socket.setTimeout(10000, () => socket.destroy());
+  socket.write(challenge + "\n");
+  const reply = await peerLine(relayPeer(socket));
+  if (!/^[0-9a-f]{64}$/.test(reply) || !timingSafeEqual(Buffer.from(reply), Buffer.from(proof("android")))) {
+    throw new Error("Invalid phone proof");
+  }
+  socket.setTimeout(0);
+  const binding = proof("windows");
+  socket.write(binding + "\n");
+  return binding;
+}
+
+export function hostInternet(signal, ready, connected, { phone = false } = {}) {
   return withProfile(async (client, profile) => {
     signal.throwIfAborted();
     let details, tunnel, accepted;
     const incoming = Promise.withResolvers();
     const sockets = new Set();
-    const server = createServer({ ...secure, pskCallback: (_, name) =>
-      !accepted && name === identity && details?.expiry > Date.now() ? details.key : null }, socket => {
+    const active = () => !accepted && !signal.aborted && details?.expiry > Date.now();
+    const accept = async socket => {
       socket.on("error", () => socket.destroy());
-      if (accepted || signal.aborted || details.expiry <= Date.now()) return socket.destroy();
+      if (!active()) return socket.destroy();
+      let binding;
+      if (phone) {
+        try { binding = await authenticatePhone(socket, details); }
+        catch { return socket.destroy(); }
+        if (!active()) return socket.destroy();
+      }
       accepted = socket;
-      incoming.resolve(socket);
-    });
+      incoming.resolve({socket, binding});
+    };
+    const route = phone ? "phone" : "pair";
+    const server = phone ? createLocalServer(accept) : createServer({ ...secure, pskCallback: (_, name) =>
+      active() && name === identity ? details.key : null }, accept);
     server.maxConnections = 12;
     server.on("connection", socket => {
       sockets.add(socket);
@@ -163,18 +202,22 @@ export function hostInternet(signal, ready, connected) {
       server.listen(0, "127.0.0.1");
       await once(server, "listening", { signal });
       tunnel = await client.tunnel.connect({
-        ...profile, signal: provisioning.signal, routes: { pair: "127.0.0.1:" + server.address().port }, onRouteConflict: "fail",
+        ...profile, signal: provisioning.signal, routes: { [route]: "127.0.0.1:" + server.address().port }, onRouteConflict: "fail",
       });
       signal.removeEventListener("abort", cancel);
       const ended = tunnel.closed.then(() => null, () => null);
       signal.throwIfAborted();
       const time = Math.floor((Date.now() + lifetime) / 1000).toString(36);
-      const invite = ["TR2", randomBytes(32).toString("base64url"), time, new URL(tunnel.urls.pair).hostname].join("|");
-      details = parseInternet(invite);
-      ready(invite, details.expiry);
-      const socket = await Promise.race([incoming.promise, stopped.promise, ended]);
-      if (!socket) throw new Error("Internet route closed");
-      const selected = await selectRoute(socket, false, signal);
+      const hostname = new URL(tunnel.urls[route]).hostname;
+      if (phone) details = phoneInvitation(hostname, tunnel.tunnel.certificate, time);
+      else {
+        const invite = ["TR2", randomBytes(32).toString("base64url"), time, hostname].join("|");
+        details = { ...parseInternet(invite), invite };
+      }
+      ready(details.invite, details.expiry);
+      const link = await Promise.race([incoming.promise, stopped.promise, ended]);
+      if (!link) throw new Error("Internet route closed");
+      const selected = await selectRoute(link.socket, phone, signal, startPeer, link.binding);
       connected(selected);
       if (selected.transport === "relay") await Promise.race([stopped.promise, ended]);
     } finally {

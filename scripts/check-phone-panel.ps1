@@ -102,8 +102,17 @@ try {
   Save-Layout windows-relay
   Send-PanelFixture @{state='closed'}
   Click-Control ToPhone
+  $network=$window.FindName('PhoneMode')
+  if($network.SelectedIndex -ne 0 -or $window.FindName('IncomingGroup').Visibility -ne 'Collapsed'){throw 'Incorrect phone default'}
+  $network.SelectedIndex=1
+  if($window.FindName('IncomingGroup').Visibility -ne 'Visible'){throw 'Missing LAN invitation field'}
+  $network.SelectedIndex=0
   Save-Layout phone-start
-  foreach($st in 'starting','verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456'}}
+  Send-PanelFixture @{state='starting';internet=$true}
+  Send-PanelFixture @{state='inviting';invite='TRP1|example';scope='Tunnel Assistant';expiry=[DateTimeOffset]::UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()}
+  if($window.FindName('Ticket').Text -ne 'TRP1|example'){throw 'Missing phone ticket'}
+  foreach($st in 'verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456';transport='relay'}}
+  if($window.FindName('Status').Text -notlike '*OpenTunnel*'){throw 'Incorrect phone route'}
   $rows=@(
     @{title='Мобильный клиент Tunnel';folder='Demo\Tunnel';mode='active';shortId='1c257ceb';updated=1797311123000;token='a'},
     @{title='Настройка подключения к серверу';folder='Demo\Workspace';mode='loaded';shortId='159fb418';updated=1797304000000;token='b'},

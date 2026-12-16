@@ -32,8 +32,8 @@ function back() { display($("history").childElementCount ? "conversation" : "hom
 function update() {
   const linked = !!connection?.approved;
   $("pc").textContent = linked ? "Отключить ПК" : "Подключить ПК";
-  $("status").textContent = !linked ? "На устройстве" : connection.device ?
-    "WebRTC · Запросы к устройству включены" : "WebRTC · На ПК уходит только отправленный текст";
+  $("status").textContent = !linked ? "На устройстве" : routeName(connection) + (connection.device ?
+    " · Запросы к устройству включены" : " · На ПК уходит только отправленный текст");
   $("stopAuto").hidden = !linked || !connection.auto;
   $("stopAuto").textContent = linked && connection.auto ? "Включить подтверждения · " + connection.auto : "";
   renderActivity();
@@ -141,6 +141,7 @@ function disconnect(reason) {
   }
   pending = null;
   ticket.textContent = "";
+  $("pcInvite").value = "";
   $("suggest").hidden = true;
   c?.pc?.close();
   Phone.disconnect();
@@ -156,19 +157,34 @@ $("pc").onclick = () => {
   $("allowDevice").checked = false;
   renderAuto();
   $("pairTitle").textContent = "Подключение к ПК";
-  $("pairHint").textContent = "Откройте Tunnel Remote на ПК в той же сети Wi-Fi. Выберите «Телефон» или «Клиент» для внешнего MCP.";
+  $("pairHint").textContent = "На ПК откройте Tunnel Remote → Телефон → Создать приглашение. Вставьте строку сюда. Общая сеть Wi-Fi не нужна.";
+  const field = $("pcInvite");
+  field.hidden = $("localPair").hidden = false;
   ticket.className = "";
   $("cancelPair").textContent = "Отмена";
-  pairAction.textContent = "Создать приглашение";
+  pairAction.textContent = "Подключиться через интернет";
   pairAction.hidden = false;
-  pairAction.onclick = () => native("pair");
+  pairAction.onclick = () => {
+    const invite = field.value.trim();
+    if (!invite.startsWith("TRP1|")) return notice("Вставьте приглашение из вкладки «Телефон» на ПК.");
+    field.blur();
+    field.value = "";
+    field.hidden = $("localPair").hidden = pairAction.hidden = true;
+    connection = {internet:true, decoder:new TextDecoder(), buffer:""};
+    $("pairTitle").textContent = "Подключаем ПК";
+    $("pairHint").textContent = "Проверяем WebRTC. Если прямой канал недоступен, подключимся через OpenTunnel.";
+    native("internet", invite);
+  };
+  $("localPair").onclick = () => native("pair");
 };
 $("cancelPair").onclick = () => disconnect();
+
+function routeName(c) { return c.route === "relay" ? "Ретранслятор OpenTunnel" : "Напрямую через WebRTC"; }
 
 function verify(c) {
   if (connection !== c || !c.code || c.dc?.readyState !== "open" || c.approved) return;
   $("pairTitle").textContent = "Сверьте код";
-  $("pairHint").textContent = "Если код на вашем ПК совпадает, подтвердите обмен сообщениями на обоих устройствах. Доступ действует до 15 минут.";
+  $("pairHint").textContent = routeName(c) + ". Если код на вашем ПК совпадает, подтвердите обмен сообщениями на обоих устройствах. Доступ действует до 15 минут.";
   ticket.className = "code";
   ticket.textContent = c.code.slice(0, 3) + " " + c.code.slice(3);
   $("cancelPair").textContent = "Отклонить";
@@ -181,7 +197,8 @@ function verify(c) {
     if (!c.device) c.auto = "";
     Phone.sealAccess(!!c.auto);
     c.approved = true;
-    c.dc.send("APPROVED\n");
+    try { c.dc.send("APPROVED\n"); }
+    catch { return disconnect("Соединение с ПК закрыто."); }
     ticket.textContent = "";
     back();
     update();
@@ -221,6 +238,8 @@ function receive(event, data) {
     case "notice": return notice(data);
     case "stop": return disconnect("Связь с ПК завершена.");
     case "invitation":
+      $("pcInvite").value = "";
+      $("pcInvite").hidden = $("localPair").hidden = true;
       connection = { emulator: data.includes("|127.0.0.1:"), decoder: new TextDecoder(), buffer: "" };
       $("pairTitle").textContent = "Приглашение";
       $("pairHint").textContent = "Передайте строку на свой ПК и вернитесь для сверки кода. Приглашение действует пять минут.";
@@ -231,6 +250,15 @@ function receive(event, data) {
   }
   const c = connection;
   if (!c) return;
+  if (c.internet) {
+    if (event === "internetClosed") return disconnect(c.approved ? "Соединение с ПК закрыто." :
+      "Проверьте срок приглашения и доступ к OpenTunnel. Попробуйте подключиться ещё раз.");
+    if (event === "internetOffer") return tryDirect(c, JSON.parse(data));
+    if (event === "direct" || event === "relay") return c.selected(event, data);
+    if (event === "relayBytes" && c.route === "relay")
+      return onBytes(c, {data: Uint8Array.from(atob(data), ch => ch.charCodeAt(0))});
+    return;
+  }
   if (event === "code") {
     c.code = data;
     verify(c);
@@ -320,7 +348,7 @@ function rpc({ jsonrpc, id, method, params }) {
   const content = data => ok({ content:[{type:"text", text:JSON.stringify(data)}] });
   if (jsonrpc !== "2.0" || !(typeof id === "string" || Number.isSafeInteger(id))) return fail(-32600);
   if (method === "initialize") return ok({ protocolVersion:"2025-06-18", capabilities:{tools:{}},
-    serverInfo:{name:"tunnel-assistant",version:"0.6.0"} });
+    serverInfo:{name:"tunnel-assistant",version:"0.7.0"} });
   if (method === "ping") return ok({});
   if (method === "tools/list") return ok({ tools:connection.device ? [...tools,deviceTool] : tools });
   if (method !== "tools/call") return fail(-32601);

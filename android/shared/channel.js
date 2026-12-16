@@ -2,7 +2,7 @@
 
 // The embedded page only loads bundled assets. No provider credentials or browser navigation.
 async function acceptOffer(offer, emulator, hooks) {
-  const pc = new RTCPeerConnection({ iceServers: [] });
+  const pc = new RTCPeerConnection({ iceServers: hooks.internet ? [{ urls: "stun:stun.cloudflare.com:3478" }] : [] });
   hooks.created(pc);
   let attached = false;
   pc.ondatachannel = event => {
@@ -14,7 +14,7 @@ async function acceptOffer(offer, emulator, hooks) {
     dc.onclose = () => hooks.end(false);
     dc.onerror = () => hooks.end(true);
     dc.onmessage = hooks.message;
-    dc.onopen = () => { dc.send("PAIRED\n"); hooks.open(dc); };
+    dc.onopen = () => { if (!hooks.internet) dc.send("PAIRED\n"); hooks.open(dc); };
   };
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "failed" || pc.connectionState === "disconnected") hooks.end(true);
