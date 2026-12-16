@@ -2,7 +2,7 @@
 
 Приложение для телефонов и планшетов с Android 10 и новее. Использует Android System WebView, системные диалоги и необязательное подключение к Tunnel Remote на Windows. Локальные команды работают без ПК и модели. Установка и работа на физическом устройстве не требуют root, ADB или режима разработчика.
 
-[Скачать Tunnel Assistant 0.9.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.25.0/TunnelAssistant-v0.9.0.apk) · [Windows и контрольные суммы](https://github.com/Lotargo/Tunnel-Remote/releases/tag/v0.25.0)
+[Скачать Tunnel Assistant 0.9.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.25.1/TunnelAssistant-v0.9.0.apk) · [Windows и контрольные суммы](https://github.com/Lotargo/Tunnel-Remote/releases/tag/v0.25.1)
 
 ## Первый запуск
 

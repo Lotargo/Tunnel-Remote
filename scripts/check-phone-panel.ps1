@@ -42,6 +42,11 @@ function Save-Layout($name, $view=$window, $width=920, $height=610){
   try{$encoder.Save($f)} finally{$f.Dispose()}
 }
 try {
+  # Exercise real menu items and status updates without registering a shell icon.
+  $type.GetMethod('SetupTray',$flags).Invoke($app,@())
+  $tray=$type.GetField('tray',$flags).GetValue($app)
+  $trayStop=$type.GetField('trayStop',$flags).GetValue($app)
+  if($tray.Visible -or $trayStop.Enabled){throw 'Unexpected tray startup state'}
   $version=(Get-Content (Join-Path $PSScriptRoot '../package.json') -Raw | ConvertFrom-Json).version
   $type.GetField('dark',$flags).SetValue($app,$true)
   $type.GetMethod('ApplyTheme',$flags).Invoke($app,@())
@@ -55,6 +60,7 @@ try {
   Send-PanelFixture @{state='connected';notebook=$true}
   Send-PanelFixture @{state='connected';notebook=$true;transfers=$true}
   Send-PanelFixture @{state='connected';notebook=$true;transfers=$true;manager=$true}
+  if(!$trayStop.Enabled -or $tray.Text -notlike '*Хост*доступ разрешён*'){throw 'Tray missed host connection'}
   Save-Layout windows-connected
   Click-Control OpenManager
   $fm=$type.GetField("managerWindow",$flags).GetValue($app)
@@ -111,9 +117,11 @@ try {
   if($sheet.IsVisible){throw 'Quiet mode opened the notebook'}
   Save-Layout windows-notebook $sheet 356 398
   Send-PanelFixture @{state='closed'}
+  if($trayStop.Enabled -or $tray.Text -notlike '*Нет подключения'){throw 'Stale tray connection'}
   if($window.FindName('FileBox').Visibility -ne 'Collapsed' -or $window.FindName('FileReceive').IsChecked){throw 'File rights lingered'}
   Send-PanelFixture @{state='starting'}
   Send-PanelFixture @{state='verify';code='123456';canGrantNotebook=$true;transport='direct'}
+  if($trayStop.Text -ne 'Отклонить' -or $tray.Text -notlike '*Сверьте код'){throw 'Missing verification in tray'}
   $grant=$window.FindName('GrantNotebook')
   if($grant.IsChecked -or $grant.Visibility -ne 'Visible'){throw 'Expected optional host grant'}
   $grant.IsChecked=$true
@@ -190,12 +198,18 @@ try {
   Send-PanelFixture @{state='bridgeStarting'}
   Send-PanelFixture @{state='bridgeActive';device=$true;mcp=@{command='tunnel-remote.exe';args=@('phone-mcp')}}
   if ($window.FindName('Adapter').Visibility -ne 'Visible') {throw 'Device MCP settings unavailable'}
+  if(!$trayStop.Enabled -or $tray.Text -notlike '*Телефон подключён'){throw 'Tray missed phone connection'}
   Save-Layout phone-active
   Send-PanelFixture @{state='approval';token='test';title='Запуск команды';details='npm test'}
+  if($tray.Text -notlike '*Нужно подтверждение'){throw 'Missing phone approval in tray'}
   Save-Layout phone-approval
   Click-Control Reject
   Send-PanelFixture @{state='resolved';token='test'}
   Send-PanelFixture @{state='closed'}
   if($window.FindName('Threads').Items.Count -ne 0){throw 'stale sessions'}
-  "WPF selection, filtering, consent and reset passed"
-}finally{ $worker.StandardInput.Close();[void]$worker.WaitForExit(3000) }
+  "WPF selection, filtering, consent, tray status and reset passed"
+}finally{
+  $type.GetMethod('DisposeTray',$flags).Invoke($app,@())
+  $worker.StandardInput.Close()
+  [void]$worker.WaitForExit(3000)
+}

@@ -241,13 +241,23 @@ internal sealed partial class App : Forms.IWin32Window
 
         Choose(false);
         timer.Tick += delegate { Countdown(); };
-        window.Loaded += delegate { Launch(); };
+        window.Loaded += OnPanelLoaded;
         window.Closing += delegate {
             quitting = true;
+            DisposeTray();
             CloseBook();
             timer.Stop();
             try { worker.StandardInput.Close(); } catch (InvalidOperationException) { }
         };
+    }
+
+    void OnPanelLoaded(object sender, RoutedEventArgs e)
+    {
+        // Restoring a hidden WPF window must never start another panel engine.
+        window.Loaded -= OnPanelLoaded;
+        try { SetupTray(); tray.Visible = true; }
+        catch (System.ComponentModel.Win32Exception) { DisposeTray(); }
+        Launch();
     }
 
     bool IsServer { get { return network.SelectedIndex == network.Items.Count - 1; } }
@@ -655,6 +665,8 @@ internal sealed partial class App : Forms.IWin32Window
         CloseBook();
         timer.Stop();
         state = "unavailable";
+        running = false;
+        UpdateTray();
         start.IsEnabled = stop.IsEnabled = adapter.IsEnabled = false;
         toHost.IsEnabled = toClient.IsEnabled = toPhone.IsEnabled = false;
         ResetPhone();
@@ -697,6 +709,17 @@ internal sealed partial class App : Forms.IWin32Window
     }
 
     void Render(Message m)
+    {
+        RenderPanel(m);
+        if (tray == null || quitting) return;
+        if (m.state == "managerEvent" || m.state == "managerResult" || m.state == "note") return;
+        UpdateTray();
+        if (inTray && (m.state == "verify" || m.state == "approval" ||
+            (m.state == "transfer" && m.transfer != null && m.transfer.phase == "offer")))
+            RestorePanel();
+    }
+
+    void RenderPanel(Message m)
     {
         if (m.manager) Show(Get<Button>("OpenManager"),true);
         if (m.state == "managerEvent" || m.state == "managerResult") { RenderManager(m); return; }

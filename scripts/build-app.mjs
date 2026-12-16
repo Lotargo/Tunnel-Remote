@@ -18,7 +18,7 @@ export function buildApp(dir, development = false) {
     "/resource:" + join(root, "native/Manager.xaml") + ",Manager.xaml",
     "/resource:" + join(root, "native/Notebook.xaml") + ",Notebook.xaml",
     ...(development ? ["/define:LOCAL_DEV"] : []), "/out:" + join(dir, name),
-    join(root, "native/App.cs"), join(root, "native/Notebook.cs"), join(root, "native/Transfers.cs"), join(root, "native/Manager.cs"),
+    join(root, "native/App.cs"), join(root, "native/Tray.cs"), join(root, "native/Notebook.cs"), join(root, "native/Transfers.cs"), join(root, "native/Manager.cs"),
   ], { stdio: "inherit", windowsHide: true });
   cpSync(join(root, "native/fonts"), join(dir, "runtime/fonts"), { recursive: true });
   return name;
