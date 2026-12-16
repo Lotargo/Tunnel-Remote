@@ -21,7 +21,7 @@ export function validateStun(stun) {
   return stun;
 }
 
-function startPeer(role, stun, invitation = false) {
+export function startPeer(role, stun, invitation = false) {
   const peer = spawn(peerPath, [role, validateStun(stun), ...(invitation ? ["mcp"] : [])],
     { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
   peer.on("error", () => peer.stdout.destroy());

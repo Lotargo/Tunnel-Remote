@@ -1,0 +1,193 @@
+import { hkdfSync, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { connect, createServer } from "node:tls";
+import { withProfile } from "./host.mjs";
+import { peerLine, startPeer } from "./rtc.mjs";
+
+const lifetime = 300000;
+const stun = "stun:stun.cloudflare.com:3478";
+const routePattern = /^pair\.[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.opentunnel\.xyz$/;
+
+export function parseInternet(value) {
+  const [version, secret, time, hostname, ...extra] = value.split("|");
+  const expiry = parseInt(time, 36) * 1000;
+  if (version !== "TR2" || extra.length || !/^[\w-]{43}$/.test(secret ?? "") ||
+      Buffer.from(secret, "base64url").toString("base64url") !== secret ||
+      !/^[0-9a-z]{6,9}$/.test(time ?? "") || expiry <= Date.now() ||
+      expiry > Date.now() + lifetime + 60000 || !routePattern.test(hostname ?? "") || /\s/.test(value)) {
+    throw new Error("Недействительное интернет-приглашение.");
+  }
+  const key = Buffer.from(hkdfSync("sha256", Buffer.from(secret, "base64url"),
+    "tunnel-remote/internet/v2", hostname + "|" + time, 32));
+  return { hostname, expiry, key };
+}
+
+// Outer TLS is for OpenTunnel routing. Only the two panel processes know the
+// inner TLS PSK. Restrict negotiation to a forward-secret AEAD PSK suite.
+const secure = {
+  minVersion: "TLSv1.2", maxVersion: "TLSv1.2",
+  ciphers: "ECDHE-PSK-CHACHA20-POLY1305", handshakeTimeout: 10000,
+};
+const identity = "tunnel-remote/pc/2";
+
+function relayPeer(socket) {
+  return {
+    stdin: socket, stdout: socket, get exitCode() { return socket.destroyed ? 1 : null; },
+    kill: () => socket.destroy(), once: (...args) => socket.once(...args),
+  };
+}
+
+// A slow or unavailable local ICE helper must not take down the authenticated
+// relay. Only a local timeout/EOF can produce the relay-only description.
+async function localDescription(peer, type) {
+  const timer = setTimeout(() => peer.kill(), 7500);
+  try {
+    const line = await peerLine(peer).catch(() => null);
+    return line === null ? { type, relayOnly: true } : JSON.parse(line);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Commit exactly one transport before showing the code. The relay and ICE
+// control bytes never enter the MCP stream. A bad handshake is always fatal.
+export async function selectRoute(socket, caller, signal, launch = startPeer) {
+  signal.throwIfAborted();
+  const relay = relayPeer(socket);
+  socket.disableRenegotiation();
+  const binding = socket.exportKeyingMaterial(32, "EXPORTER-Tunnel-Remote-PC-v2").toString("hex");
+  const peer = launch(caller ? "offer" : "answer", stun, true);
+  const cancel = () => { peer.kill(); socket.destroy(); };
+  signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(cancel, 35000);
+  let iceTimer;
+  try {
+    const offer = caller ? JSON.stringify({ ...await localDescription(peer, "offer"), notebook: 1, notebookAgent: 1 })
+      : await peerLine(relay);
+    const request = JSON.parse(offer);
+    if (request.type !== "offer") throw new Error("Invalid offer");
+    if (caller) socket.write(offer + "\n");
+    else if (!request.relayOnly) peer.stdin.write(offer + "\n");
+    const answer = caller ? await peerLine(relay) : JSON.stringify(request.relayOnly
+      ? { type: "answer", relayOnly: true } : await localDescription(peer, "answer"));
+    const response = JSON.parse(answer);
+    if (response.type !== "answer" || (request.relayOnly && !response.relayOnly)) throw new Error("Invalid answer");
+    if (!caller) socket.write(answer + "\n");
+    else if (!response.relayOnly) peer.stdin.write(answer + "\n");
+
+    // Both sides must see the ordered DataChannel open and exchange a probe
+    // bound to this authenticated invitation, even on asymmetric networks.
+    iceTimer = setTimeout(() => peer.kill(), 9500);
+    const readIce = () => peerLine(peer).catch(() => null);
+    const status = response.relayOnly ? null : await readIce();
+    let direct = false;
+    if (status !== null) {
+      if (status !== "OPEN") throw new Error("Invalid peer status");
+      peer.stdin.write((caller ? "C " : "H ") + binding + "\n");
+      const probe = await readIce();
+      if (probe !== null && probe !== (caller ? "H " : "C ") + binding) throw new Error("Invalid probe");
+      direct = probe !== null;
+    }
+    clearTimeout(iceTimer);
+    signal.throwIfAborted();
+    socket.write(direct ? "DIRECT\n" : "RELAY\n");
+    const choice = await peerLine(relay);
+    if (choice !== "DIRECT" && choice !== "RELAY") throw new Error("Invalid route");
+    const transport = direct && choice === "DIRECT" ? "direct" : "relay";
+    if (transport === "direct") {
+      peer.stdin.write("DIRECT\n");
+      if (await peerLine(peer) !== "DIRECT") throw new Error("Direct channel lost");
+      peer.markReady();
+      socket.end();
+    } else {
+      peer.kill();
+      socket.setTimeout(0);
+    }
+    return { peer: transport === "direct" ? peer : relay, transport, offer, answer: answer + "/" + binding + "/" + transport };
+  } catch (error) {
+    cancel();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(iceTimer);
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+export async function dialInternet({ hostname, key }, signal) {
+  signal.throwIfAborted();
+  const outer = connect({ host: hostname, servername: hostname, port: 443, rejectUnauthorized: true });
+  outer.on("error", () => outer.destroy());
+  const setup = AbortSignal.any([signal, AbortSignal.timeout(20000)]);
+  try {
+    await once(outer, "secureConnect", { signal: setup });
+    const socket = connect({ ...secure, socket: outer, pskCallback: () => ({ identity, psk: key }),
+      // The inner connection authenticates exclusively by PSK, without X.509.
+      checkServerIdentity: () => undefined });
+    socket.on("error", () => socket.destroy());
+    await once(socket, "secureConnect", { signal: setup });
+    return await selectRoute(socket, true, signal);
+  } catch (error) {
+    outer.destroy();
+    throw error;
+  }
+}
+
+export function hostInternet(signal, ready, connected) {
+  return withProfile(async (client, profile) => {
+    signal.throwIfAborted();
+    let details, tunnel, accepted;
+    const incoming = Promise.withResolvers();
+    const sockets = new Set();
+    const server = createServer({ ...secure, pskCallback: (_, name) =>
+      !accepted && name === identity && details?.expiry > Date.now() ? details.key : null }, socket => {
+      socket.on("error", () => socket.destroy());
+      if (accepted || signal.aborted || details.expiry <= Date.now()) return socket.destroy();
+      accepted = socket;
+      incoming.resolve(socket);
+    });
+    server.maxConnections = 12;
+    server.on("connection", socket => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+    });
+    // The SDK keeps its abort listener past close(). Detach the session signal
+    // after provisioning so a later disconnect cannot call a disposed runtime.
+    const provisioning = new AbortController();
+    const cancel = () => provisioning.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const stopped = Promise.withResolvers();
+    const stop = () => stopped.resolve(null);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening", { signal });
+      tunnel = await client.tunnel.connect({
+        ...profile, signal: provisioning.signal, routes: { pair: "127.0.0.1:" + server.address().port }, onRouteConflict: "fail",
+      });
+      signal.removeEventListener("abort", cancel);
+      const ended = tunnel.closed.then(() => null, () => null);
+      signal.throwIfAborted();
+      const time = Math.floor((Date.now() + lifetime) / 1000).toString(36);
+      const invite = ["TR2", randomBytes(32).toString("base64url"), time, new URL(tunnel.urls.pair).hostname].join("|");
+      details = parseInternet(invite);
+      ready(invite, details.expiry);
+      const socket = await Promise.race([incoming.promise, stopped.promise, ended]);
+      if (!socket) throw new Error("Internet route closed");
+      const selected = await selectRoute(socket, false, signal);
+      connected(selected);
+      if (selected.transport === "relay") await Promise.race([stopped.promise, ended]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      signal.removeEventListener("abort", stop);
+      for (const socket of sockets) socket.destroy();
+      try {
+        await tunnel?.close();
+        await tunnel?.closed.catch(() => {});
+      } finally {
+        if (server.listening) server.close();
+        for (const socket of sockets) socket.destroy();
+      }
+    }
+  }, true);
+}

@@ -42,9 +42,9 @@ async function checkSsh(port) {
   }
 }
 
-async function withProfile(operation) {
+export async function withProfile(operation, pair = false) {
   const directory = resolve(process.env.TUNNEL_REMOTE_DATA_DIR || defaultDirectory);
-  const name = packageInfo.name;
+  const name = packageInfo.name + (pair ? "-pair" : "");
   const key = createHash("sha256")
     .update(windows ? directory.toLowerCase() : directory)
     .digest("hex").slice(0, 24);
@@ -120,7 +120,7 @@ export async function runHost(port, { mode, keyFile, stun, lan, endpoint }) {
   }
 }
 
-export async function revokeTunnel() {
+export async function revokeTunnel(pair = false) {
   await withProfile(async (client, profileOptions, store) => {
     if (await client.tunnel.get(profileOptions)) {
       await client.tunnel.remove(profileOptions);
@@ -144,5 +144,5 @@ export async function revokeTunnel() {
       await store.remove(profile);
     }
     console.log("Туннель этого приложения удалён.");
-  });
+  }, pair);
 }

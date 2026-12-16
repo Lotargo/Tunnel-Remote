@@ -69,13 +69,13 @@ try {
   Save-Layout windows-notebook $sheet 356 398
   Send-PanelFixture @{state='closed'}
   Send-PanelFixture @{state='starting'}
-  Send-PanelFixture @{state='verify';code='123456';canGrantNotebook=$true}
+  Send-PanelFixture @{state='verify';code='123456';canGrantNotebook=$true;transport='direct'}
   $grant=$window.FindName('GrantNotebook')
   if($grant.IsChecked -or $grant.Visibility -ne 'Visible'){throw 'Expected optional host grant'}
   $grant.IsChecked=$true
   Save-Layout windows-agent-grant
   Send-PanelFixture @{state='waiting'}
-  Send-PanelFixture @{state='connected';notebook=$true;notebookAgent=$true}
+  Send-PanelFixture @{state='connected';notebook=$true;notebookAgent=$true;transport='direct'}
   Save-Layout windows-agent-access
   $book=$type.GetField('book',$flags).GetValue($app)
   $sheet=$book.GetType().GetField('sheet',$flags).GetValue($book)
@@ -92,6 +92,14 @@ try {
   Save-Layout windows-agent-notebook $sheet 356 398
   Send-PanelFixture @{state='notebookRevoked'}
   Save-Layout windows-agent-revoked
+  Send-PanelFixture @{state='closed'}
+  if($window.FindName('Network').SelectedIndex -ne 0){throw 'Missing automatic network mode'}
+  Send-PanelFixture @{state='starting';internet=$true}
+  Send-PanelFixture @{state='verify';code='654321';canGrantNotebook=$true;transport='relay'}
+  Send-PanelFixture @{state='waiting'}
+  Send-PanelFixture @{state='connected';notebook=$true;transport='relay'}
+  if($window.FindName('Phase').Text -notlike '*OpenTunnel*'){throw 'Incorrect relay indicator'}
+  Save-Layout windows-relay
   Send-PanelFixture @{state='closed'}
   Click-Control ToPhone
   Save-Layout phone-start

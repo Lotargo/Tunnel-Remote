@@ -66,6 +66,8 @@ internal sealed class App : Forms.IWin32Window
     class Message
     {
         public bool notebook { get; set; }
+        public bool internet { get; set; }
+        public string transport { get; set; }
         public bool canGrantNotebook { get; set; }
         public bool notebookAgent { get; set; }
         public string author { get; set; }
@@ -222,7 +224,8 @@ internal sealed class App : Forms.IWin32Window
             Show(Get<StackPanel>("Server"), IsServer);
             Show(Get<TextBlock>("Note"), !IsServer);
             Get<ScrollViewer>("Body").InvalidateMeasure();
-            Get<TextBlock>("Note").Text = (string)network.SelectedItem == "127.0.0.1" ? "Только для проверки на этом компьютере." :
+            Get<TextBlock>("Note").Text = IsInternet ? "Сначала прямое соединение WebRTC. Если оно недоступно, данные пойдут через OpenTunnel." :
+                (string)network.SelectedItem == "127.0.0.1" ? "Только для проверки на этом компьютере." :
                 "Выберите адрес этого ПК в общей сети.";
             Show(warning, false);
         };
@@ -241,6 +244,7 @@ internal sealed class App : Forms.IWin32Window
     }
 
     bool IsServer { get { return network.SelectedIndex == network.Items.Count - 1; } }
+    bool IsInternet { get { return network.SelectedIndex == 0; } }
 
     void BookLabel(bool unread)
     {
@@ -594,7 +598,8 @@ internal sealed class App : Forms.IWin32Window
         }
         var values = new Dictionary<string, object> { { "action", "host" } };
         values[grant.SelectedIndex == 0 ? "folder" : "profile"] = Path.GetFullPath(source);
-        if (IsServer) {
+        if (IsInternet) values["internet"] = true;
+        else if (IsServer) {
             if (!File.Exists(key.Text.Trim()) || !endpoint.Text.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
                 Warn("Проверьте HTTPS-адрес сервера и путь к ключу пары."); return;
             }
@@ -682,6 +687,7 @@ internal sealed class App : Forms.IWin32Window
         if (state == "ready") {
             Get<TextBlock>("Version").Text = "v" + m.version;
             config = json.Serialize(new { mcpServers = new { tunnelRemote = m.mcp } });
+            network.Items.Add("Интернет · автоматически");
             foreach (string address in m.addresses) network.Items.Add(address);
             network.Items.Add("Свой сервер HTTPS");
             network.SelectedIndex = 0;
@@ -715,6 +721,7 @@ internal sealed class App : Forms.IWin32Window
             else if (state == "expired") Warn("Время истекло. Создайте новое приглашение.");
             else if (state == "denied") Warn("Сервер отклонил ключ. Проверьте разрешение и версию сервера.");
             else if (state == "busy") Warn("Этот ключ уже используется другим хостом.");
+            else if (state == "internetError") Warn("Не удалось подключиться через Интернет. Проверьте доступ к OpenTunnel. В общей сети можно выбрать локальный адрес хоста.");
             else if (state == "phoneError") Warn("Нужен Tunnel Assistant 0.3.0 с поддержкой трансляции. Проверьте приглашение.");
             else if (state == "bridgeLost") Warn("Связь с агентом потеряна. Проверьте задачу на ПК перед повторным подключением.");
             else Warn(serving ? "Не удалось открыть сеанс. Проверьте профиль доступа, сеть и папку runtime." :
@@ -727,11 +734,15 @@ internal sealed class App : Forms.IWin32Window
         Show(Get<StackPanel>("Live"), true);
         Show(Get<StackPanel>("Invitation"), state == "inviting");
         Show(code, verify);
+        string route = m.transport == "relay" ? "Ретранслятор OpenTunnel" :
+            m.transport == "direct" ? "Напрямую через WebRTC" : null;
         Get<ScrollViewer>("Body").ScrollToTop();
         status.Text = "Закрытие окна завершит сеанс";
         if (state == "starting" || state == "offline") {
             heading.Text = state == "offline" ? "Сервер пока\nнедоступен" : "Устанавливаем\nсоединение";
-            hint.Text = state == "offline" ? "Повторяем подключение до истечения приглашения." : "Проверяем настройки WebRTC.";
+            hint.Text = state == "offline" ? "Повторяем подключение до истечения приглашения." :
+                m.internet && serving ? "Готовим приглашение через OpenTunnel. При первом запуске выпуск сертификата может занять несколько минут." :
+                m.internet ? "Проверяем прямое соединение. Если оно недоступно, подключимся через OpenTunnel." : "Проверяем настройки WebRTC.";
             phase.Text = "Подключение";
             scope.Text = serving ? path.Text : "";
         } else if (state == "inviting") {
@@ -744,7 +755,7 @@ internal sealed class App : Forms.IWin32Window
             scope.Text = m.scope + Environment.NewLine + path.Text;
         } else if (verify) {
             incoming.Clear();
-            phase.Text = "Код сверки";
+            phase.Text = route ?? "Код сверки";
             heading.Text = phone ? "Сверьте код\nс телефоном" : "Сверьте код\nна обоих ПК";
             hint.Text = "Подтвердите соединение, только если все шесть цифр совпадают. Если коды разные, отклоните запрос.";
             code.Text = m.code.Insert(3, " ");
@@ -763,10 +774,11 @@ internal sealed class App : Forms.IWin32Window
                 Show(Get<StackPanel>("AgentAccess"), m.notebookAgent);
                 Show(Get<Button>("RevokeNotebook"), serving && m.notebookAgent);
             }
-            phase.Text = "WebRTC подключён";
+            phase.Text = route ?? "WebRTC подключён";
             heading.Text = serving ? "Доступ\nразрешён" : state == "streaming" ? "Агент\nподключён" : "Всё готово\nк работе";
             hint.Text = serving ? "Клиент может использовать выбранные разрешения. Чтобы отозвать их, нажмите «Отключить»." :
-                state == "streaming" ? "Агент работает через прямое соединение с хостом." :
+                state == "streaming" ? (m.transport == "relay" ? "Агент подключён к хосту через зашифрованный канал OpenTunnel." :
+                    "Агент работает через прямое соединение с хостом.") :
                 "Скопируйте настройки MCP и подключите агента. Если они уже добавлены, переподключите сервер в агенте.";
             if (!serving) scope.Text = "Один агент на сеанс. Доступ ограничен профилем хоста.";
             status.Text = "Сеанс до 60 минут. Закрытие окна завершит соединение.";

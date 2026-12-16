@@ -13,6 +13,7 @@ import { lanEndpoint, readPairKey, serverOrigin } from "./rtc-signal.mjs";
 import { publishClient } from "./paired.mjs";
 import { notebookStream, noteText } from "./notebook.mjs";
 import { PhoneBridge } from "./phone-bridge.mjs";
+import { dialInternet, hostInternet, parseInternet } from "./internet.mjs";
 import packageInfo from "../package.json" with { type: "json" };
 
 const ttl = 5 * 60000;
@@ -21,7 +22,7 @@ const path = z.string().min(1).max(2048);
 const request = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("host"), folder: path.optional(), profile: path.optional(),
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
-    stun: z.string().max(255).optional() }),
+    stun: z.string().max(255).optional(), internet: z.boolean().optional() }),
   z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional() }),
   z.strictObject({ action:z.literal("sessions"), provider:z.enum(["codex","opencode","agy"]),
     folder:path.optional(), revision:z.number().int().positive() }),
@@ -50,6 +51,7 @@ export function invitation(address, stun, expires = Date.now() + ttl) {
 }
 
 export function parseInvitation(value) {
+  if (value.startsWith("TR2|")) return parseInternet(value);
   const [version, nonce, time, address, stun, ...rest] = value.split("|");
   const expiry = parseInt(time, 36) * 1000;
   if (version !== "TR1" || !/^[a-zA-Z0-9_-]{22}$/.test(nonce ?? "") ||
@@ -133,16 +135,19 @@ export class PairSession {
   }
   async start(options) {
     this.role = options.action;
-    this.emit("starting");
+    const internet = !!options.internet || !!options.invite?.startsWith("TR2|");
+    this.emit("starting", { internet });
     this.timer(ttl);
     if (this.role === "client") {
       if (options.phone) this.phone = new PhoneBridge(this);
       const details = parseInvitation(options.invite);
+      if (this.phone && details.hostname) throw new Error("Нужно приглашение с телефона.");
       this.timer(Math.min(ttl, details.expiry - Date.now()));
-      const { peer, offer, answer } = await dialRtc(details.key, {
+      const { peer, offer, answer, transport } = details.hostname ?
+        await dialInternet(details, this.controller.signal) : await dialRtc(details.key, {
         ...details, invitation: true, notebook: !options.phone, cancel: this.controller.signal,
       });
-      this.attach(peer, offer, answer);
+      this.attach(peer, offer, answer, transport);
       if (this.closed) return;
       const approval = await peerLine(peer).catch(() => null);
       this.notebookAgent = !this.phone && approval === "APPROVED_NOTES_AGENT_V1";
@@ -154,6 +159,14 @@ export class PairSession {
     }
     const scope = await prepare(options, this);
     const { endpoint, hostKey, bind, stun } = options;
+    if (options.internet) {
+      if (endpoint || hostKey || bind || stun) throw new Error("Выберите один режим сети.");
+      return hostInternet(this.controller.signal, (invite, expiry) => {
+        this.timer(expiry - Date.now());
+        this.emit("inviting", { invite, scope, expiry });
+      }, ({ peer, offer, answer, transport }) => this.attach(peer, offer, answer, transport))
+        .catch(() => { if (!this.peer || this.transport === "relay") this.stop("internetError"); });
+    }
     if (endpoint ? (!hostKey || bind) : (hostKey || !bind || !addresses().includes(bind))) {
       throw new Error("Проверьте параметры сети.");
     }
@@ -179,10 +192,11 @@ export class PairSession {
     if (this.closed) return this.listener.close();
     if (bind) this.emit("inviting", { invite: template.replace("|lan|", "|" + this.listener.target + "|"), scope, expiry });
   }
-  attach(peer, offer, answer) {
+  attach(peer, offer, answer, transport) {
     if (this.closed || this.peer) return peer.kill();
     this.listener?.seal();
     this.peer = peer;
+    this.transport = transport;
     if (this.role === "host") {
       const features = JSON.parse(offer);
       this.withBook = features.notebook === 1;
@@ -190,7 +204,7 @@ export class PairSession {
     }
     peer.once("close", () => this.stop());
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
-    this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook });
+    this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook, transport });
   }
   confirm(grantNotebook = false) {
     if (this.closed || !this.peer || this.confirmed) return;
@@ -228,7 +242,7 @@ export class PairSession {
       channel.stdout.pipe(child.stdin);
       child.stdout.pipe(channel.stdin);
       this.timer(60 * 60000);
-      this.emit("connected", { notebook: this.withBook, notebookAgent: this.notebookAgent });
+      this.emit("connected", { notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
     });
   }
   channel() {
@@ -265,7 +279,7 @@ export class PairSession {
     this.timer(60 * 60000);
     void publishClient(this.channel(), this.controller.signal, state => {
       if (this.withBook && state === "connected") this.peer.stdin.write("NOTES_READY\n");
-      this.emit(state, { notebook: this.withBook, notebookAgent: this.notebookAgent });
+      this.emit(state, { notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport });
     })
       .catch(() => this.stop("failed"));
   }
@@ -294,7 +308,7 @@ export async function panelEngine() {
       else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
       else if (!session || session.closed) {
         const current = session = new PairSession(send);
-        void current.start(action).catch(() => current.stop("failed"));
+        void current.start(action).catch(() => current.stop(action.invite?.startsWith("TR2|") ? "internetError" : "failed"));
       }
     }
   } finally { stop(); }

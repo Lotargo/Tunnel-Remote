@@ -275,7 +275,7 @@
                   <TextBox x:Name="Source" AutomationProperties.Name="Папка или профиль"/>
                 </DockPanel>
               </Border>
-              <TextBlock Text="Согласование WebRTC" Style="{StaticResource Label}"/>
+              <TextBlock Text="Способ подключения" Style="{StaticResource Label}"/>
               <ComboBox x:Name="Network" AutomationProperties.Name="Сеть"/>
               <StackPanel x:Name="Server" Visibility="Collapsed">
                 <Border Style="{StaticResource Field}" Margin="0,9,0,0">

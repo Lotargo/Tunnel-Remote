@@ -27,19 +27,22 @@ test("invitations use fresh keys, expire and reject malformed routes", () => {
   }
 });
 
-for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
+for (const mode of ["lan", "notebook", "server", "reject", "changed", "internet"]) {
+  const internet = mode === "internet";
   test("attended pairing over " + mode + " connects only the confirmed MCP session", {
-    skip: process.env.TR_RTC_TEST !== "1" || (mode === "server" && !process.env.TR_SSH_TEST),
-    timeout: 35000,
+    skip: internet ? !process.env.TR_INTERNET_TEST_DIR :
+      process.env.TR_RTC_TEST !== "1" || (mode === "server" && !process.env.TR_SSH_TEST),
+    timeout: internet ? 360000 : 35000,
   }, async t => {
     const home = await mkdtemp(join(tmpdir(), "tr-app-"));
     const folder = join(home, "demo");
     await mkdir(folder);
     await writeFile(join(folder, "hello.txt"), "paired demo");
-    const directory = join(home, "session");
+    const directory = internet ? resolve(process.env.TR_INTERNET_TEST_DIR) : join(home, "session");
     const marker = join(directory, "active.pair-session");
     const env = { ...process.env, TR_RTC_LOOPBACK_ONLY: "1", TUNNEL_REMOTE_DATA_DIR: directory,
       HOME: home, USERPROFILE: home };
+    if (internet) delete env.TR_RTC_LOOPBACK_ONLY;
     const exe = process.env.TR_EXE || process.execPath;
     const args = process.env.TR_EXE ? [] : [resolve("src/cli.mjs")];
     const children = [];
@@ -53,7 +56,7 @@ for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
         once(child, "close", { signal: AbortSignal.timeout(3500) }).catch(() => child.kill()) : null));
       await rm(home, { recursive: true, force: true, maxRetries: 5 });
     });
-    let route = { bind: "127.0.0.1" };
+    let route = internet ? { internet: true } : { bind: "127.0.0.1" };
     if (mode === "server") {
       const cert = join(home, "cert.pem"), key = join(home, "server.pem"), hostKey = join(home, "pair.key");
       execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=signal.test.invalid",
@@ -97,12 +100,26 @@ for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
     await host.next("starting");
     const { invite } = await host.next("inviting");
     if (route.hostKey) assert.ok(!invite.includes((await readFile(route.hostKey, "utf8")).trim()));
+    if (internet) {
+      assert.ok(invite.startsWith("TR2|"));
+      // Wrong PSK must neither reach verification nor consume the host's invitation.
+      const wrong = invite.slice(0, 4) + (invite[4] === "A" ? "B" : "A") + invite.slice(5);
+      operator.send("client", { invite: wrong });
+      await operator.next("starting");
+      await operator.next("internetError");
+    }
     operator.send("client", { invite });
     await operator.next("starting");
-    const { code, canGrantNotebook } = await host.next("verify");
+    const { code, canGrantNotebook, transport: path } = await host.next("verify");
     assert.equal(canGrantNotebook, true);
     assert.match(code, /^\d{6}$/);
-    assert.equal((await operator.next("verify")).code, code);
+    const verification = await operator.next("verify");
+    assert.equal(verification.code, code);
+    if (internet) {
+      assert.match(path, /^(direct|relay)$/);
+      assert.equal(verification.transport, path);
+      t.diagnostic("Internet route: " + path);
+    }
     operator.send("confirm", { notebookAgent: true }); // client cannot grant itself access
     await operator.next("waiting");
     await assert.rejects(readFile(marker), { code: "ENOENT" });
@@ -114,7 +131,7 @@ for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
       return;
     }
     if (mode === "changed") await writeFile(profile, JSON.stringify({ workspace: folder }));
-    const grantBook = mode === "notebook";
+    const grantBook = mode === "notebook" || internet;
     host.send("confirm", grantBook ? { notebookAgent: true } : {});
     if (mode === "changed") {
       await host.next("failed");
@@ -144,7 +161,7 @@ for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
     await extra.next("ready");
     extra.send("client", { invite });
     await extra.next("starting");
-    await extra.next("failed");
+    await extra.next(internet ? "internetError" : "failed");
     const transport = new StdioClientTransport({ ...adapter, env });
     await client.connect(transport, { timeout: 10000 });
     await operator.next("streaming");

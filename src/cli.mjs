@@ -36,7 +36,7 @@ const usage = [
   "  " + packageInfo.name + " forward <адрес> --user <имя> [параметры SSH] --local-port <порт> --remote-port <порт>",
   "  " + packageInfo.name + " desktop <адрес> --user <имя> [параметры SSH] [--remote-port 5900]",
   "  " + packageInfo.name + " proxy <адрес> [транспорт]",
-  "  " + packageInfo.name + " revoke",
+  "  " + packageInfo.name + " revoke [--pair]",
   "",
   "Параметры SSH: --identity <файл> --known-hosts <файл> --batch",
   "Транспорт: --transport auto|webrtc|opentunnel",
@@ -258,10 +258,11 @@ async function main([action, ...args]) {
       await proxySsh(readAddress(positionals[0]), transportOptions(values));
       break;
     }
-    case "revoke":
-      parseArgs({ args, options: {} });
-      await revokeTunnel();
+    case "revoke": {
+      const { values } = parseArgs({ args, options: { pair: { type: "boolean" } } });
+      await revokeTunnel(values.pair);
       break;
+    }
     default:
       throw new Error("Неизвестная команда. Справка доступна через --help.");
   }
