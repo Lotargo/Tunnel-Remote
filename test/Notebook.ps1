@@ -57,4 +57,28 @@ if ($type.GetField("book", $flags).GetValue($app) -or $button.Visibility -ne "Co
 Send-PanelEvent @{state="connected"; notebook=$false}
 if ($button.Visibility -ne "Collapsed") { throw "Legacy peer" }
 Send-PanelEvent @{state="closed"}
+$panel.FindName("ToHost").RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+$grant = $panel.FindName("GrantNotebook")
+Send-PanelEvent @{state="starting"}
+Send-PanelEvent @{state="verify"; code="123456"; canGrantNotebook=$true}
+if ($grant.Visibility -ne "Visible" -or $grant.IsChecked) { throw "Host grant must be opt-in" }
+$grant.IsChecked = $true
+Send-PanelEvent @{state="waiting"}
+Send-PanelEvent @{state="connected"; notebook=$true; notebookAgent=$true}
+$book = $type.GetField("book", $flags).GetValue($app)
+$sheet = $book.GetType().GetField("sheet", $flags).GetValue($book)
+$quiet.IsChecked = $true
+$access = $panel.FindName("AgentAccess")
+if ($access.Visibility -ne "Visible" -or $panel.FindName("RevokeNotebook").Visibility -ne "Visible") { throw "Host controls" }
+Send-PanelEvent @{state="note"; author="agent"; text="hello"}
+if ($sheet.IsVisible -or $sheet.FindName("BookAccess").Text -eq "Tunnel") { throw "Quiet agent or indicator" }
+if ($sheet.FindName("Entries").Children[0].Children[0].Text -notlike "*MCP*") { throw "Missing agent label" }
+Send-PanelEvent @{state="notebookRevoked"}
+if ($access.Visibility -ne "Collapsed" -or $sheet.FindName("BookAccess").Text -ne "Tunnel") { throw "Revocation" }
+if ($button.Visibility -ne "Visible") { throw "Lost shared notebook" }
+Send-PanelEvent @{state="closed"}
+Send-PanelEvent @{state="starting"}
+Send-PanelEvent @{state="verify"; code="123456"; canGrantNotebook=$true}
+if ($grant.IsChecked) { throw "Stale grant" }
+Send-PanelEvent @{state="closed"}
 "WPF notebook passed"

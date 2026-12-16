@@ -68,6 +68,31 @@ try {
   if($sheet.IsVisible){throw 'Quiet mode opened the notebook'}
   Save-Layout windows-notebook $sheet 356 398
   Send-PanelFixture @{state='closed'}
+  Send-PanelFixture @{state='starting'}
+  Send-PanelFixture @{state='verify';code='123456';canGrantNotebook=$true}
+  $grant=$window.FindName('GrantNotebook')
+  if($grant.IsChecked -or $grant.Visibility -ne 'Visible'){throw 'Expected optional host grant'}
+  $grant.IsChecked=$true
+  Save-Layout windows-agent-grant
+  Send-PanelFixture @{state='waiting'}
+  Send-PanelFixture @{state='connected';notebook=$true;notebookAgent=$true}
+  Save-Layout windows-agent-access
+  $book=$type.GetField('book',$flags).GetValue($app)
+  $sheet=$book.GetType().GetField('sheet',$flags).GetValue($book)
+  Send-PanelFixture @{state='note';author='agent';text='Проверьте, пожалуйста, виден ли весь отчёт в предпросмотре.'}
+  Send-PanelFixture @{state='note';author='host';text='Последний столбец на второй странице.'}
+  Send-PanelFixture @{state='note';author='agent';text='Подогнал ширину под лист. А теперь?'}
+  $entries=$sheet.FindName('Entries').Children
+  for($i=0; $i -lt $entries.Count; $i++){
+    $label=$entries[$i].Children[0]
+    $label.Text=$label.Text -replace '\d\d:\d\d$',('14:4'+$i)
+  }
+  $sheet.FindName('Draft').Text='Теперь всё на одной странице!'
+  if($sheet.IsVisible){throw 'Agent note opened in quiet mode'}
+  Save-Layout windows-agent-notebook $sheet 356 398
+  Send-PanelFixture @{state='notebookRevoked'}
+  Save-Layout windows-agent-revoked
+  Send-PanelFixture @{state='closed'}
   Click-Control ToPhone
   Save-Layout phone-start
   foreach($st in 'starting','verify','waiting','phoneReady'){Send-PanelFixture @{state=$st;code='123456'}}

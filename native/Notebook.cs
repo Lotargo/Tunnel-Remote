@@ -72,17 +72,25 @@ internal sealed class Notebook
         pages.ScrollToEnd();
     }
 
+    internal void AgentAccess(bool enabled)
+    {
+        var label = (TextBlock)sheet.FindName("BookAccess");
+        label.Text = enabled ? "Доступ у агента" : "Tunnel";
+        label.ToolTip = enabled ? "Агент MCP может читать все записи и писать в блокнот." : null;
+    }
+
     internal void Append(string author, string text, bool mine, bool quiet)
     {
         ((TextBlock)sheet.FindName("EmptyBook")).Visibility = Visibility.Collapsed;
         bool follow = mine || !Visible || pages.ScrollableHeight - pages.VerticalOffset < 4;
         var entry = new StackPanel();
-        string who = author == "host" ? "Хост" : "Клиент";
+        string who = author == "agent" ? "Агент MCP" : author == "host" ? "Хост" : "Клиент";
         entry.Children.Add(new TextBlock {
             Text = who + (mine ? " · вы" : "") + "     " + DateTime.Now.ToString("HH:mm"),
             FontSize = 12, FontWeight = FontWeights.SemiBold, Height = 23,
             Padding = new Thickness(0, 4, 0, 0),
-            Foreground = new SolidColorBrush(mine ? Color.FromRgb(116, 84, 37) : Color.FromRgb(49, 88, 125))
+            Foreground = new SolidColorBrush(author == "agent" ? Color.FromRgb(126, 54, 133) :
+                mine ? Color.FromRgb(116, 84, 37) : Color.FromRgb(49, 88, 125))
         });
         var body = new TextBox {
             IsReadOnly = true, IsTabStop = false, TextWrapping = TextWrapping.Wrap, Text = text,

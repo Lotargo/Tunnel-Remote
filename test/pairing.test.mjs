@@ -27,7 +27,7 @@ test("invitations use fresh keys, expire and reject malformed routes", () => {
   }
 });
 
-for (const mode of ["lan", "server", "reject", "changed"]) {
+for (const mode of ["lan", "notebook", "server", "reject", "changed"]) {
   test("attended pairing over " + mode + " connects only the confirmed MCP session", {
     skip: process.env.TR_RTC_TEST !== "1" || (mode === "server" && !process.env.TR_SSH_TEST),
     timeout: 35000,
@@ -99,10 +99,11 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
     if (route.hostKey) assert.ok(!invite.includes((await readFile(route.hostKey, "utf8")).trim()));
     operator.send("client", { invite });
     await operator.next("starting");
-    const code = (await host.next("verify")).code;
+    const { code, canGrantNotebook } = await host.next("verify");
+    assert.equal(canGrantNotebook, true);
     assert.match(code, /^\d{6}$/);
     assert.equal((await operator.next("verify")).code, code);
-    operator.send("confirm");
+    operator.send("confirm", { notebookAgent: true }); // client cannot grant itself access
     await operator.next("waiting");
     await assert.rejects(readFile(marker), { code: "ENOENT" });
     if (mode === "reject") {
@@ -113,7 +114,8 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
       return;
     }
     if (mode === "changed") await writeFile(profile, JSON.stringify({ workspace: folder }));
-    host.send("confirm");
+    const grantBook = mode === "notebook";
+    host.send("confirm", grantBook ? { notebookAgent: true } : {});
     if (mode === "changed") {
       await host.next("failed");
       await operator.next("closed");
@@ -121,8 +123,11 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
       return;
     }
     await host.next("waiting");
-    assert.equal((await host.next("connected")).notebook, true);
-    assert.equal((await operator.next("connected")).notebook, true);
+    for (const panel of [host, operator]) {
+      const connected = await panel.next("connected");
+      assert.equal(connected.notebook, true);
+      assert.equal(connected.notebookAgent, grantBook);
+    }
     const note = "Проверка связи 📒\nВторая строка";
     operator.send("note", { text: note });
     for (const panel of [host, operator]) {
@@ -149,7 +154,51 @@ for (const mode of ["lan", "server", "reject", "changed"]) {
     const history = await entries(host);
     assert.deepEqual(await entries(operator), history);
     assert.deepEqual(history.map(entry => entry.text).sort(), ["Вижу", "Продолжаю"]);
-    assert.deepEqual((await client.listTools()).tools.map(t => t.name).sort(), ["remote_info", "remote_list", "remote_read"]);
+    const names = async () => (await client.listTools()).tools.map(t => t.name).sort();
+    const base = ["remote_info", "remote_list", "remote_read"];
+    const call = (name, args = {}) => client.callTool({ name, arguments: args });
+    const read = async (name, args) => {
+      const result = await call(name, args);
+      assert.ok(!result.isError, result.content[0].text);
+      return JSON.parse(result.content[0].text);
+    };
+    if (grantBook) {
+      assert.deepEqual(await names(), ["notebook_read", "notebook_wait", "notebook_write", ...base]);
+      assert.equal((await read("remote_info")).notebookAgent, true);
+      const page = await read("notebook_read", { limit: 1, after: 0 });
+      assert.equal(page.entries[0].text, note);
+      assert.equal(page.hasMore, true);
+      assert.equal((await read("notebook_read", { after: page.nextAfter })).entries.length, 2);
+      const question = "Отчёт открылся? 📒";
+      const { id } = await read("notebook_write", { text: question });
+      assert.equal(id, 4);
+      for (const panel of [host, operator]) {
+        assert.deepEqual(await panel.next("note"), { state: "note", author: "agent", text: question });
+      }
+      const wait = read("notebook_wait", { after: id, timeoutMs: 5000 });
+      operator.send("note", { text: "Клиент" });
+      await host.next("note");
+      await operator.next("note");
+      assert.equal((await read("notebook_wait", { after: 3, timeoutMs: 120 })).timedOut, true);
+      host.send("note", { text: "Да" });
+      await host.next("note");
+      await operator.next("note");
+      const reply = await wait;
+      assert.deepEqual(reply.entry, { id: 6, author: "host", text: "Да" });
+      assert.deepEqual((await read("notebook_wait")).entry, reply.entry);
+      const pending = call("notebook_wait", { after: reply.nextAfter });
+      await read("notebook_read");
+      host.send("revokeNotebook");
+      await host.next("notebookRevoked");
+      await operator.next("notebookRevoked");
+      assert.equal((await pending).isError, true);
+      assert.equal((await read("remote_info")).notebookAgent, false);
+      host.send("note", { text: "Личная запись" });
+      await host.next("note");
+      await operator.next("note");
+    }
+    assert.deepEqual(await names(), base);
+    assert.equal((await call("notebook_read")).isError, true);
     const value = await client.callTool({ name: "remote_read", arguments: { path: "hello.txt" } });
     assert.equal(JSON.parse(value.content[0].text).text, "paired demo");
     const other = new Client({ name: "extra", version: "1" });

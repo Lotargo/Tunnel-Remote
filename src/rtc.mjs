@@ -123,7 +123,7 @@ export async function dialRtc(key, { endpoint, stun, lan, invitation = false, no
   try {
     let offer = await peerLine(peer);
     // Legacy peers ignore extra JSON fields in the session description.
-    if (invitation && notebook) offer = JSON.stringify({ ...JSON.parse(offer), notebook: 1 });
+    if (invitation && notebook) offer = JSON.stringify({ ...JSON.parse(offer), notebook: 1, notebookAgent: 1 });
     const answer = await exchange(endpoint, key, offer, signal, lan, invitation);
     peer.stdin.write(answer + "\n");
     if (await peerLine(peer) !== "OPEN" || await peerLine(peer) !== (invitation ? "PAIRED" : "READY")) {

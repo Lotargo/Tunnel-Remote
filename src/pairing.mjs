@@ -29,7 +29,8 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("observe"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
   z.strictObject({ action:z.literal("queue"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
   z.strictObject({ action:z.literal("decision"), token:z.uuid(), allow:z.boolean() }),
-  z.strictObject({ action: z.literal("confirm") }),
+  z.strictObject({ action: z.literal("confirm"), notebookAgent: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("revokeNotebook") }),
   z.strictObject({ action: z.literal("note"), text: noteText }),
   z.strictObject({ action: z.literal("stop") }),
 ]);
@@ -115,6 +116,7 @@ export class PairSession {
   stop(state = "closed") {
     if (this.closed) return;
     this.controller.abort();
+    if (this.child?.connected) this.child.disconnect();
     clearTimeout(this.timeout);
     this.listener?.close(this.peer);
     if (this.peer) {
@@ -143,7 +145,8 @@ export class PairSession {
       this.attach(peer, offer, answer);
       if (this.closed) return;
       const approval = await peerLine(peer).catch(() => null);
-      this.withBook = !this.phone && approval === "APPROVED_NOTES_V1";
+      this.notebookAgent = !this.phone && approval === "APPROVED_NOTES_AGENT_V1";
+      this.withBook = this.notebookAgent || (!this.phone && approval === "APPROVED_NOTES_V1");
       if (!this.withBook && approval !== "APPROVED") return this.stop();
       this.approved = true;
       this.join();
@@ -180,18 +183,34 @@ export class PairSession {
     if (this.closed || this.peer) return peer.kill();
     this.listener?.seal();
     this.peer = peer;
-    if (this.role === "host") this.withBook = JSON.parse(offer).notebook === 1;
+    if (this.role === "host") {
+      const features = JSON.parse(offer);
+      this.withBook = features.notebook === 1;
+      this.canGrantNotebook = this.withBook && features.notebookAgent === 1;
+    }
     peer.once("close", () => this.stop());
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
-    this.emit("verify", { code: fingerprint(offer, answer) });
+    this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook });
   }
-  confirm() {
+  confirm(grantNotebook = false) {
     if (this.closed || !this.peer || this.confirmed) return;
     this.confirmed = true;
     if (this.role === "client") return this.join();
+    this.notebookAgent = this.canGrantNotebook && grantNotebook;
+    // Only the local host can create this session's private IPC channel.
+    const stdio = ["pipe", "pipe", "pipe"];
+    if (this.notebookAgent) stdio.push("ipc");
     // Fixed MCP entry point, no shell, SSH forwarding or command supplied by the peer.
     const child = this.child = spawn(process.execPath, [...cli, "mcp", "--config", this.file, "--pair-hash", this.hash],
-      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      { stdio, windowsHide: true });
+    if (this.notebookAgent) {
+      child.on("message", ({ text, requestId }) => {
+        if (!this.closed && this.notebookAgent && noteText.safeParse(text).success) {
+          this.book?.postAgent(text, requestId);
+        }
+      });
+      child.once("disconnect", () => this.revokeNotebook());
+    }
     child.stdin.on("error", () => this.stop());
     child.once("error", () => this.stop("failed"));
     child.once("close", code => this.stop(code ? "failed" : "closed"));
@@ -200,7 +219,7 @@ export class PairSession {
       if (line !== "MCP_READY") return this.stop("failed");
       if (this.closed) return child.kill();
       if (this.withBook) {
-        this.peer.stdin.write("APPROVED_NOTES_V1\n");
+        this.peer.stdin.write(this.notebookAgent ? "APPROVED_NOTES_AGENT_V1\n" : "APPROVED_NOTES_V1\n");
         this.emit("waiting");
         const ready = await peerLine(this.peer).catch(() => null);
         if (this.closed || ready !== "NOTES_READY") return this.stop();
@@ -209,14 +228,28 @@ export class PairSession {
       channel.stdout.pipe(child.stdin);
       child.stdout.pipe(channel.stdin);
       this.timer(60 * 60000);
-      this.emit("connected", { notebook: this.withBook });
+      this.emit("connected", { notebook: this.withBook, notebookAgent: this.notebookAgent });
     });
   }
   channel() {
     if (!this.withBook) return this.peer;
-    this.book = notebookStream(this.peer, this.role,
-      (author, text) => this.emit("note", { author, text }), () => this.stop("failed"));
+    this.book = notebookStream(this.peer, this.role, (author, text, requestId) => {
+      this.emit("note", { author, text });
+      if (this.notebookAgent && this.child?.connected) {
+        this.child.send({ author, text, requestId }, error => { if (error) this.revokeNotebook(); });
+      }
+    }, () => this.stop("failed"), this.notebookAgent, () => {
+      this.notebookAgent = false;
+      this.emit("notebookRevoked");
+    });
     return this.book;
+  }
+  revokeNotebook() {
+    if (this.closed || this.role !== "host" || !this.notebookAgent) return;
+    this.notebookAgent = false;
+    this.book?.revoke();
+    if (this.child.connected) this.child.disconnect();
+    this.emit("notebookRevoked");
   }
   post(text) {
     if (!this.closed) this.book?.post(text);
@@ -232,7 +265,7 @@ export class PairSession {
     this.timer(60 * 60000);
     void publishClient(this.channel(), this.controller.signal, state => {
       if (this.withBook && state === "connected") this.peer.stdin.write("NOTES_READY\n");
-      this.emit(state, { notebook: this.withBook });
+      this.emit(state, { notebook: this.withBook, notebookAgent: this.notebookAgent });
     })
       .catch(() => this.stop("failed"));
   }
@@ -256,7 +289,8 @@ export async function panelEngine() {
       } catch { session?.stop(); send({ state: "failed" }); continue; }
       if (action.action === "stop") session?.stop();
       else if (action.action === "note") session?.post(action.text);
-      else if (action.action === "confirm") session?.confirm();
+      else if (action.action === "confirm") session?.confirm(action.notebookAgent);
+      else if (action.action === "revokeNotebook") session?.revokeNotebook();
       else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
       else if (!session || session.closed) {
         const current = session = new PairSession(send);

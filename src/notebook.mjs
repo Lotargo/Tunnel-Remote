@@ -6,7 +6,8 @@ export const noteText = z.string().max(1000).trim().min(1)
 
 // Only negotiated PC sessions use frames: kind, uint16 byte count, payload.
 // The stdio endpoints see the original MCP bytes, never notebook traffic.
-const mcp = 0, host = 1, client = 2;
+const mcp = 0, host = 1, client = 2, agent = 3, revoked = 4;
+const authors = [null, "host", "client", "agent"];
 const limit = 16384;
 function frame(kind, bytes) {
   const packet = Buffer.allocUnsafe(3 + bytes.length);
@@ -16,25 +17,31 @@ function frame(kind, bytes) {
   return packet;
 }
 
-export function notebookStream(peer, role, display, fail) {
+export function notebookStream(peer, role, display, fail, agentEnabled = false, onRevoke) {
   const owner = role === "host";
   const decode = new TextDecoder("utf-8", { fatal: true });
   let pending = Buffer.alloc(0);
   let burst = 0, since = performance.now();
-  function writeNote(kind, text) {
+  function writeNote(kind, text, requestId) {
     if (peer.stdin.writableLength > 1024 * 1024) return fail();
     peer.stdin.write(frame(kind, Buffer.from(text)));
-    if (owner) display(kind === host ? "host" : "client", text);
+    if (owner) display(authors[kind], text, requestId);
   }
   function receive(kind, data) {
-    if (kind !== client && (kind !== host || owner)) throw new Error("Invalid notebook sender");
+    if (!owner && agentEnabled && kind === revoked && data.length === 1 && data[0] === 0) {
+      agentEnabled = false;
+      return onRevoke();
+    }
+    if (kind !== client && (owner || (kind !== host && !(kind === agent && agentEnabled)))) {
+      throw new Error("Invalid notebook sender");
+    }
     const now = performance.now();
     if (now - since >= 1000) { since = now; burst = 0; }
     if (++burst > 32) throw new Error("Too many notes");
     const text = noteText.parse(decode.decode(data));
     // The host orders both authors' entries. The client waits for its echo.
     if (owner) writeNote(client, text);
-    else display(kind === host ? "host" : "client", text);
+    else display(authors[kind], text);
   }
   const stdout = new Transform({
     transform(chunk, _, done) {
@@ -68,5 +75,15 @@ export function notebookStream(peer, role, display, fail) {
   stdout.on("error", fail);
   stdin.on("error", fail);
   peer.stdout.pipe(stdout);
-  return { stdin, stdout, post: text => writeNote(owner ? host : client, text) };
+  return {
+    stdin, stdout, post: text => writeNote(owner ? host : client, text),
+    postAgent(text, requestId) {
+      if (owner && agentEnabled) writeNote(agent, text, requestId);
+    },
+    revoke() {
+      if (!owner || !agentEnabled) return;
+      agentEnabled = false;
+      peer.stdin.write(frame(revoked, Buffer.from([0])));
+    },
+  };
 }

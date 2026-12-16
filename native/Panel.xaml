@@ -304,6 +304,11 @@
               <TextBlock x:Name="Code" HorizontalAlignment="Center" FontFamily="{DynamicResource Mono}"
                          FontWeight="SemiBold" FontSize="50" Margin="0,14,0,0" AutomationProperties.Name="Код сверки"/>
               <TextBlock x:Name="Scope" Style="{StaticResource Small}" Margin="0,12,0,0"/>
+              <CheckBox x:Name="GrantNotebook" Visibility="Collapsed" Margin="0,16,0,0" VerticalContentAlignment="Center"
+                        Foreground="{DynamicResource Strong}" HorizontalContentAlignment="Stretch">
+                <TextBlock TextWrapping="Wrap" Margin="4,0,0,0" FontSize="14" LineHeight="20"
+                           Text="Разрешить агенту MCP читать всю переписку в блокноте, писать и ждать моих ответов в этом сеансе"/>
+              </CheckBox>
               <Button x:Name="OpenBook" Visibility="Collapsed" Height="42" Margin="0,18,0,0"
                       BorderBrush="{DynamicResource Outline}" ToolTip="Записи видны обоим участникам до отключения">
                 <StackPanel Orientation="Horizontal">
@@ -311,6 +316,11 @@
                   <TextBlock x:Name="BookLabel" Text="Общий блокнот"/>
                 </StackPanel>
               </Button>
+              <StackPanel x:Name="AgentAccess" Visibility="Collapsed" Margin="0,12,0,0">
+                <TextBlock Text="Агент MCP может читать блокнот и писать в него." Style="{StaticResource Small}"/>
+                <Button x:Name="RevokeNotebook" Content="Закрыть агенту доступ к блокноту" Margin="0,6,0,0"
+                        FontSize="14" Padding="4,0" Background="{DynamicResource Active}"/>
+              </StackPanel>
             </StackPanel>
             <StackPanel x:Name="Picker" Visibility="Collapsed" Margin="0,10,0,0">
               <DockPanel>

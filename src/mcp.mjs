@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import packageInfo from "../package.json" with { type: "json" };
 import { loadProfile, registerFiles } from "./workspace.mjs";
 import { bindSession, registerSession, startOpenCode } from "./opencode.mjs";
+import { registerNotebookTools } from "./notebook-tools.mjs";
 
 export async function runMcp(file, pairHash) {
   if (process.env.TR_MXC_REQUIRE_PROXY === "1" &&
@@ -20,11 +21,13 @@ export async function runMcp(file, pairHash) {
   const { workspace, access } = config;
   let backend;
   let agent;
+  let notebook;
   let stopBrowser;
   let stopped = false;
   function stop() {
     if (stopped) return;
     stopped = true;
+    notebook?.close();
     agent?.close();
     backend?.close();
     void stopBrowser?.().catch(() => {});
@@ -63,6 +66,11 @@ export async function runMcp(file, pairHash) {
         if (error?.code === "ERR_AGENT_REVOKED") {
           const text = "Доступ к разделу отозван. Проверьте оставшиеся права через remote_info.";
           return { isError: true, content: [{ type: "text", text }] };
+        }
+        if (name.startsWith("notebook_")) {
+          return { isError: true, content: [{ type: "text", text: name === "notebook_write"
+            ? "Отправка не подтверждена. Перед повтором проверьте notebook_read."
+            : "Блокнот недоступен или превышен лимит ожиданий. Проверьте remote_info." }] };
         }
         if (name.startsWith("vm_") || (config.vm && name.startsWith("computer_") && error?.code !== "ERR_WINDOW_STALE")) {
           const text = name === "vm_stop" ? "Остановка ВМ не подтверждена. Проверьте контейнер на хосте."
@@ -104,11 +112,15 @@ export async function runMcp(file, pairHash) {
       access, version: packageInfo.version, mode: config.mode, capabilities: await agent?.capabilities(),
       opencode: backend?.version ?? agent?.version() ?? null,
       sandbox: agent?.sandbox?.(),
+      notebookAgent: pairHash === undefined ? undefined : !!notebook?.enabled(),
     }));
   if (access === "agent") {
     const { registerAgent } = await import("./agent.mjs");
     agent = await registerAgent(config, tool);
     if (stopped) return agent.close();
+    if (pairHash !== undefined && process.connected && process.send) {
+      notebook = registerNotebookTools(tool, process);
+    }
   } else if (access === "window") {
     const { registerWindow } = await import("./window.mjs");
     await registerWindow(config, tool);

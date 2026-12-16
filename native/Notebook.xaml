@@ -40,7 +40,7 @@
             <Path Stroke="#826323" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Data="M0,0 h.2 M6,0 h.2 M0,6 h.2 M6,6 h.2 M0,12 h.2 M6,12 h.2" VerticalAlignment="Center" Margin="16,0,14,0"/>
             <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="Общий блокнот"/>
-            <TextBlock VerticalAlignment="Center" FontSize="12" Margin="10,1,0,0" Foreground="#70541B" Text="Tunnel"/>
+            <TextBlock x:Name="BookAccess" VerticalAlignment="Center" FontSize="12" Margin="10,1,0,0" Foreground="#70541B" Text="Tunnel"/>
           </StackPanel>
         </DockPanel>
       </Border>

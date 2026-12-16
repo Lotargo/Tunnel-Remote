@@ -38,7 +38,7 @@ internal sealed class App : Forms.IWin32Window
     readonly TextBox incoming, path, endpoint, key, stun, ticket;
     readonly TextBlock phase, heading, hint, code, scope, status, warning, action;
     readonly Button toClient, toHost, start, stop, adapter;
-    readonly CheckBox quiet;
+    readonly CheckBox quiet, grantNotebook;
     readonly Button openBook;
     Notebook book;
     bool serving, running, quitting, dark;
@@ -66,6 +66,8 @@ internal sealed class App : Forms.IWin32Window
     class Message
     {
         public bool notebook { get; set; }
+        public bool canGrantNotebook { get; set; }
+        public bool notebookAgent { get; set; }
         public string author { get; set; }
         public string text { get; set; }
         public SessionRow[] rows { get; set; }
@@ -130,6 +132,8 @@ internal sealed class App : Forms.IWin32Window
         stop = Get<Button>("Stop");
         adapter = Get<Button>("Adapter");
         quiet = Get<CheckBox>("Quiet");
+        grantNotebook = Get<CheckBox>("GrantNotebook");
+        Get<Button>("RevokeNotebook").Click += delegate { Send(new { action = "revokeNotebook" }); };
         openBook = Get<Button>("OpenBook");
         try { quiet.IsChecked = Object.Equals(Registry.GetValue(ThemeKey, "Quiet", 0), 1); }
         catch { quiet.IsChecked = false; }
@@ -245,6 +249,9 @@ internal sealed class App : Forms.IWin32Window
 
     void CloseBook()
     {
+        grantNotebook.IsChecked = false;
+        Show(grantNotebook, false);
+        Show(Get<StackPanel>("AgentAccess"), false);
         if (book != null) book.Close();
         book = null;
         BookLabel(false);
@@ -568,7 +575,10 @@ internal sealed class App : Forms.IWin32Window
         if (running) {
             if (state == "verify") {
                 start.IsEnabled = false;
-                Send(new { action = "confirm" });
+                if (serving && grantNotebook.IsVisible && grantNotebook.IsChecked == true)
+                    Send(new { action = "confirm", notebookAgent = true });
+                else Send(new { action = "confirm" });
+                grantNotebook.IsEnabled = false;
             }
             return;
         }
@@ -653,6 +663,12 @@ internal sealed class App : Forms.IWin32Window
 
     void Render(Message m)
     {
+        if (m.state == "notebookRevoked") {
+            Show(Get<StackPanel>("AgentAccess"), false);
+            if (book != null) book.AgentAccess(false);
+            status.Text = "Доступ агента к блокноту отозван. Для повторного разрешения нужен новый сеанс.";
+            return;
+        }
         if (m.state == "note") {
             if (book != null) {
                 bool mine = m.author == (serving ? "host" : "client");
@@ -677,6 +693,9 @@ internal sealed class App : Forms.IWin32Window
         running = state == "starting" || state == "inviting" || state == "verify" ||
             state == "connected" || state == "streaming" || state == "offline" || state == "waiting";
         bool verify = state == "verify";
+        grantNotebook.IsChecked = false;
+        grantNotebook.IsEnabled = verify;
+        Show(grantNotebook, verify && serving && m.canGrantNotebook);
         toClient.IsEnabled = !running || (!serving && !phone);
         toHost.IsEnabled = !running || serving;
         toPhone.IsEnabled = !running || phone;
@@ -738,6 +757,11 @@ internal sealed class App : Forms.IWin32Window
             if (m.notebook && !phone && book == null) {
                 book = new Notebook(window, text => Send(new { action = "note", text }));
                 Show(openBook, true);
+            }
+            if (book != null) {
+                book.AgentAccess(m.notebookAgent);
+                Show(Get<StackPanel>("AgentAccess"), m.notebookAgent);
+                Show(Get<Button>("RevokeNotebook"), serving && m.notebookAgent);
             }
             phase.Text = "WebRTC подключён";
             heading.Text = serving ? "Доступ\nразрешён" : state == "streaming" ? "Агент\nподключён" : "Всё готово\nк работе";
