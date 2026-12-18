@@ -43,6 +43,8 @@ const bridgeSource = fileURLToPath(
 const { values } = parseArgs({
   options: {
     target: { type: "string" },
+    "docker-winlab": { type: "boolean" },
+    "android-lab": { type: "boolean" },
     provider: { type: "string", default: "codex" },
     "codex-auth": { type: "string" },
     "agy-auth": { type: "string" },
@@ -60,6 +62,9 @@ const { values } = parseArgs({
   },
 });
 const provider = values.provider;
+const android = !!values["android-lab"];
+if (android && (values.target || values["docker-winlab"] || !process.env.TUNNEL_REMOTE_DATA_DIR ||
+    provider !== "agy" || !values["agy-sandbox"])) throw new Error("Expected a private Android lab pairing and sandboxed AGY");
 const nativeMxc = !!values["native-mxc"];
 const nativeProfile = !!values["native-profile"];
 const appcontainer = !!values.appcontainer;
@@ -91,7 +96,7 @@ if (
 )
   throw new Error("Choose one applicable native diagnostic mode");
 if (
-  !values.target ||
+  (!android && !values.target) ||
   !["codex", "agy", "opencode"].includes(provider) ||
   (provider === "codex" && !values["codex-auth"]) ||
   (provider === "agy" && !currentProfile && !values["agy-auth"]) ||
@@ -105,21 +110,13 @@ if (
   throw new Error(
     "Provide --target, --provider and authorized credentials for that provider",
   );
-const target = JSON.parse(await readFile(resolve(values.target), "utf8"));
-assert.equal(
-  target.deviceName,
-  "WIN-TUNNEL-LAB",
-  "Expected dedicated Windows lab guest",
-);
-assert.equal(
-  target.workspace,
-  "C:\\TunnelLab\\agent-workspace",
-  "Expected dedicated fixture directory",
-);
-assert.equal(
-  target.remoteExe,
-  target.workspace + "\\package\\tunnel-remote.exe",
-);
+const target = android ? { deviceName: "TunnelLab34", workspace: "/data/data/com.termux/files/home" }
+  : JSON.parse(await readFile(resolve(values.target), "utf8"));
+if (!android) {
+  assert.equal(target.deviceName, "WIN-TUNNEL-LAB", "Expected dedicated Windows lab guest");
+  assert.equal(target.workspace, "C:\\TunnelLab\\agent-workspace", "Expected dedicated fixture directory");
+  assert.equal(target.remoteExe, target.workspace + "\\package\\tunnel-remote.exe");
+}
 const report = {
   provider,
   environment: currentProfile
@@ -179,7 +176,8 @@ const docker = async (args, timeout = 60000) =>
     })
   ).stdout.trim();
 const ps = (value) => "'" + value.replaceAll("'", "''") + "'";
-const guard = `if ($env:COMPUTERNAME -ne ${ps(target.deviceName)}) { throw 'Unexpected target' }; `;
+const guard = android ? 'test "$(/system/bin/getprop ro.kernel.qemu)" = 1 && test "$(/system/bin/getprop ro.boot.qemu.avd_name)" = TunnelLab34 || exit 91; '
+  : `if ($env:COMPUTERNAME -ne ${ps(target.deviceName)}) { throw 'Unexpected target' }; `;
 const encode = (command) => Buffer.from(command, "utf16le").toString("base64");
 const connectArgs = [
   cli,
@@ -196,13 +194,26 @@ const connectArgs = [
   "opentunnel",
   "--",
 ];
-const remoteStart =
+const remoteStart = android ? null :
   guard +
   `& ${ps(target.remoteExe)} mcp --config ${ps(target.workspace + "\\profile.json")}`;
+// The disposable lab VM also supports pinned SSH via the container's own
+// loopback socket. In this mode no public tunnel address is needed.
+const winlab = values["docker-winlab"];
+if (winlab) assert.equal(process.platform, "win32", "Docker WinLab uses Windows OpenSSH");
 const transport = new StdioClientTransport({
-  command: process.execPath,
-  args: [
-    ...connectArgs,
+  command: winlab ? "ssh" : process.execPath,
+  // Windows OpenSSH requires Windows paths omitted by MCP's default env.
+  env: android ? { TUNNEL_REMOTE_DATA_DIR: process.env.TUNNEL_REMOTE_DATA_DIR } :
+    winlab ? { ProgramData: process.env.ProgramData, windir: process.env.windir,
+    ComSpec: process.env.ComSpec, USERDOMAIN: process.env.USERDOMAIN } : undefined,
+  args: android ? [cli, "paired"] : [
+    ...(winlab ? [
+      "-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+      "-o", "ConnectTimeout=30", "-o", "UserKnownHostsFile=" + resolve(target.knownHosts).replaceAll("\\", "/"),
+      "-o", "ProxyCommand=docker.exe exec -i tunnel-remote-winlab-guest socat - TCP:127.0.0.1:2222,connect-timeout=8",
+      "-i", resolve(target.identity), "-p", "2222", "labconsole@127.0.0.1",
+    ] : connectArgs),
     "powershell.exe",
     "-NoProfile",
     "-NonInteractive",
@@ -224,14 +235,14 @@ async function remoteShell(command, signal) {
   const output = await callRemote(
     "shell_exec",
     {
-      shell: "powershell",
+      shell: android ? "sh" : "powershell",
       cwd: target.workspace,
       command: guard + command,
       timeoutMs: 15000,
     },
     signal,
   );
-  assert.equal(output.exitCode, 0, "Guest command failed");
+  assert.equal(output.exitCode, 0, output.timedOut ? "Guest command timed out" : "Guest command failed");
   return output.stdout.trim();
 }
 
@@ -429,10 +440,10 @@ try {
   await client.connect(transport, { timeout: 45000 });
   client.onclose = () => lease.abort();
   assert.equal(
-    await remoteShell("Write-Output $env:COMPUTERNAME", lease.signal),
+    await remoteShell(android ? "/system/bin/getprop ro.boot.qemu.avd_name" : "Write-Output $env:COMPUTERNAME", lease.signal),
     target.deviceName,
   );
-  assert.equal(
+  if (!android) assert.equal(
     await remoteShell("Get-Content -LiteralPath 'sentinel.txt'", lease.signal),
     "client-original",
   );
@@ -452,8 +463,9 @@ try {
         !["write", "read"].includes(args.operation)
       )
         throw new Error("Invalid fixture operation");
-      const command =
-        args.operation === "write"
+      const command = android
+        ? (args.operation === "write" ? `set -C; printf '%s' '${nonce}' > '${nonce}.txt' && echo written` : `cat '${nonce}.txt'`)
+        : args.operation === "write"
           ? `[IO.File]::WriteAllText((Join-Path (Get-Location) ${ps(nonce + ".txt")}),${ps(nonce)}); Write-Output 'written'`
           : `Get-Content -LiteralPath ${ps(nonce + ".txt")}`;
       const output = await remoteShell(command, signal);
@@ -1191,7 +1203,7 @@ try {
   );
   assert.equal(
     await remoteShell(
-      `Get-Content -LiteralPath ${ps(nonce + ".txt")}`,
+      android ? `cat '${nonce}.txt'` : `Get-Content -LiteralPath ${ps(nonce + ".txt")}`,
       lease.signal,
     ),
     nonce,

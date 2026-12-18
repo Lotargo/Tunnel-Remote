@@ -130,7 +130,7 @@ export function codexReviewer(rpc, cwd, model) {
   };
 }
 
-export function openCodeReviewer(port, token, model) {
+export function completionReviewer(port, token, model) {
   return async ({ instructions, input, imageUrl }, signal) => {
     const content = imageUrl ? [{ type: "text", text: input }, { type: "image_url", image_url: { url: imageUrl } }] : input;
     const response = await fetch("http://127.0.0.1:" + port + "/v1/chat/completions", {

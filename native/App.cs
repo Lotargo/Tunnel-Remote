@@ -322,7 +322,7 @@ internal sealed partial class App : Forms.IWin32Window
         Show(Get<StackPanel>("IncomingGroup"), !PhoneInternet);
         Show(Get<StackPanel>("Host"), isHost);
         Show(workspaceMode, !phone);
-        workspaceMode.Content = isHost ? "Рабочая область с ИИ-агентами" : "Предоставить Codex и OpenCode этому ПК";
+        workspaceMode.Content = isHost ? "Рабочая область с ИИ-агентами" : "Предоставить ИИ-агентов этому устройству";
         if (phone) workspaceMode.IsChecked = false;
         Show(Get<StackPanel>("Live"), false);
         Show(warning, false);

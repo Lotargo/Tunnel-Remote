@@ -69,7 +69,13 @@ export function startTransport(provider, cwd = process.cwd(), launch) {
         reject(new Error("Канал агента закрыт."));
       }
       pending.clear();
-      const shutdown = () => { child.stdin.end(); child.kill(); };
+      const shutdown = () => {
+        child.stdin.end();
+        if (!launch?.gracefulCloseMs) return child.kill();
+        const timer = setTimeout(() => child.kill(), launch.gracefulCloseMs);
+        timer.unref();
+        childExited.then(() => clearTimeout(timer));
+      };
       if (ws?.readyState === WebSocket.OPEN) {
         ws.once("close",shutdown);
         ws.close();
@@ -96,7 +102,9 @@ export function startTransport(provider, cwd = process.cwd(), launch) {
       clearTimeout(match.timer);
       if (error) {
         try { launch?.onRpcError?.(match.method,error); } catch { /* diagnostic callback */ }
-        match.reject(new Error("Запрос агента отклонён (" + error.code + ")."));
+        const failure = new Error("Запрос агента отклонён (" + error.code + ").");
+        failure.code = error.code;
+        match.reject(failure);
       } else match.resolve(result);
     }
   }

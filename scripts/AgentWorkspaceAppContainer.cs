@@ -150,13 +150,18 @@ internal static class AgentWorkspaceAppContainer
         {
             if (args.Length < 2 || !args[1].StartsWith("TunnelRemote.Lab.", StringComparison.Ordinal)) throw new ArgumentException("Expected temporary lab identity");
             if (args[0] == "delete" && args.Length == 2) { DeleteAppContainerProfile(args[1]); return 0; }
-            if ((args[0] != "run" && args[0] != "inference-job") || args.Length < 4) throw new ArgumentException("Expected runtime launch arguments");
+            if ((args[0] != "run" && args[0] != "inference-job" && args[0] != "agy-job") || args.Length < 4) throw new ArgumentException("Expected runtime launch arguments");
             string root = Path.GetFullPath(args[2]).TrimEnd(Path.DirectorySeparatorChar);
             string program = Path.GetFullPath(args[3]);
             if (!program.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Program outside private root");
             string[] arguments = new string[args.Length - 4]; Array.Copy(args, 4, arguments, 0, arguments.Length);
-            // This mode is reserved for the trusted model provider, which must
-            // retain the owner's native authorization. Both modes own a job tree.
+            // AGY is a trusted installed program. A job controls its lifetime,
+            // while its private CLI profile enforces the tool restrictions.
+            if (args[0] == "agy-job") {
+                if (!String.Equals(Path.GetFileName(program), "agy.exe", StringComparison.OrdinalIgnoreCase) ||
+                    arguments.Length == 0 || arguments[0] != "acp") throw new ArgumentException("Expected AGY ACP");
+                return Run(args[1], Directory.GetCurrentDirectory(), program, arguments, false);
+            }
             return Run(args[1], root, program, arguments, args[0] == "run");
         }
         catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }

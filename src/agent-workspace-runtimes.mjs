@@ -12,8 +12,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { initialize, startTransport } from "../android/transport.mjs";
 import { createAppContainer, probeAppContainer, compileWorkspaceLauncher } from "../scripts/agent-workspace-appcontainer.mjs";
-import { codexReviewer, openCodeReviewer } from "./agent-workspace-review.mjs";
+import { codexReviewer, completionReviewer } from "./agent-workspace-review.mjs";
 import { inferenceHandler } from "../scripts/agent-workspace-proxy.mjs";
+import { agyCatalog, openAgy } from "./agent-workspace-agy.mjs";
 
 const exec = promisify(execFile);
 const image = "tunnel-remote-agent-workspace-acp:lab";
@@ -321,7 +322,7 @@ async function startOpenCode(root, config, model, tools) {
     await initialize(rpc, "opencode");
     const mcpServers = tools.length ? [{ name: "tunnel_workspace", command: "node", args: ["/opt/tunnel-workspace/agent-workspace-mcp.mjs", "workspace-mcp"], env: [] }] : [];
     return { rpc, cwd: "/state/workspace", mcpServers, close,
-      review: openCodeReviewer(relay.address().port, relayKey, model), setInvoke: call => { activeInvoke = call; } };
+      review: completionReviewer(relay.address().port, relayKey, model), setInvoke: call => { activeInvoke = call; } };
   } catch (error) { await close(); throw error; }
 }
 
@@ -415,6 +416,7 @@ export class WorkspaceRuntimes {
     this.agyExe = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "agy/bin/agy.exe");
   }
   available(provider) {
+    if (provider === "agy") return process.platform === "win32" && !!this.agyExe && existsSync(this.agyExe);
     if (provider === "codex") return process.platform === "win32" && !!this.codex && existsSync(this.codex) && existsSync(this.auth);
     return provider === "opencode" && ((!!this.opencode && existsSync(this.opencode)) ||
       (process.platform === "win32" && !!this.providerExe && existsSync(this.providerExe) && !!this.agyExe && existsSync(this.agyExe)));
@@ -427,6 +429,7 @@ export class WorkspaceRuntimes {
   async worker(provider, root, model, tools, signal) {
     if (!this.available(provider)) throw new Error("PROVIDER_UNAVAILABLE");
     if (provider === "codex") return startCodex(root, this.codex, this.auth);
+    if (provider !== "opencode") throw new Error("PROVIDER_UNAVAILABLE");
     return startOpenCode(root, await this.providerConfig(signal), model, tools);
   }
   async catalog(provider, signal) {
@@ -434,6 +437,7 @@ export class WorkspaceRuntimes {
     const root = await mkdtemp(join(parent, "tr-catalog-"));
     let worker;
     try {
+      if (provider === "agy" && this.available(provider)) return await agyCatalog(this.agyExe, root, signal);
       signal.throwIfAborted(); worker = await this.worker(provider, root, undefined, [], signal);
       signal.throwIfAborted();
       if (provider === "codex") return await worker.catalog();
@@ -442,6 +446,10 @@ export class WorkspaceRuntimes {
   }
   async open(chat, tools, signal) {
     const root = await privateDir(join(this.directory, "profiles", chat.owner, chat.id));
+    if (chat.provider === "agy") {
+      if (!this.available(chat.provider)) throw new Error("PROVIDER_UNAVAILABLE");
+      return openAgy(this.agyExe, root, chat, tools, instructions, signal);
+    }
     let worker;
     try {
       signal.throwIfAborted(); worker = await this.worker(chat.provider, root, chat.model, tools, signal);
@@ -449,5 +457,9 @@ export class WorkspaceRuntimes {
       return chat.provider === "codex" ? await codexConversation(worker, chat, tools) : await openCodeConversation(worker, chat);
     } catch (error) { await worker?.close(); throw error; }
   }
-  async close() { const instance = await this.provider?.catch(() => null); await instance?.close(); this.provider = undefined; }
+  async close() {
+    const instance = await this.provider?.catch(() => null);
+    await instance?.close();
+    this.provider = undefined;
+  }
 }

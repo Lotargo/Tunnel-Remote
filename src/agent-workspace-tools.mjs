@@ -94,6 +94,44 @@ export function publicTools(names, definitions = workspaceTools) {
   });
 }
 
+// Help is local metadata, never a command forwarded to the client. Only use
+// the public schemas of this pair, including provider-specific capabilities.
+const helpTools = {
+  help: definition("List available tunnel tools and arguments. Pass tool for its schema and an example. This does not execute the tool.", {
+    tool: z.string().min(1).max(128).optional(),
+  }),
+};
+
+const examples = {
+  path: "README.md", command: "git status --short", url: "https://example.com/",
+  content: "Example", text: "Example", from: "draft.txt", to: "notes.txt",
+  key: "Enter", tab: "00000000-0000-4000-8000-000000000001", ref: "e1", revision: 1,
+  server: "example", tool: "example", json: "{}", task: "Summarize the project structure",
+  pixels: 500, ticks: 2, x: 100, y: 120, toX: 200, toY: 210, refWidth: 1280, refHeight: 720,
+};
+
+export function workspaceCatalog(names, provider) {
+  const tools = publicTools(names);
+  if (provider === "codex") tools.push(...publicTools(Object.keys(sessionTools), sessionTools));
+  tools.push(...publicTools(["help"], helpTools));
+  const list = tools.map(({ name, description, inputSchema }) => ({
+    name, description, required: inputSchema.required ?? [],
+    optional: Object.keys(inputSchema.properties).filter(key => !inputSchema.required?.includes(key)),
+  }));
+  function help(args = {}) {
+    const { tool } = helpTools.help.schema.parse(args);
+    if (!tool) return JSON.stringify({ tools: list });
+    const entry = tools.find(t => t.name === tool);
+    if (!entry) return JSON.stringify({ error: "Tool unavailable", available: tools.map(t => t.name) });
+    const example = Object.fromEntries((entry.inputSchema.required ?? []).map(key => [key, examples[key]]));
+    if (tool === "fs_list" || tool === "fs_mkdir") example.path = tool === "fs_list" ? "." : "example";
+    if (tool === "fs_write" || tool === "fs_delete") example.path = "example.txt";
+    if (tool === "client_view_image") example.path = "image.png";
+    return JSON.stringify({ ...entry, example });
+  }
+  return { tools, help };
+}
+
 export function parseWorkspaceCall(names, name, args) {
   if (!names.includes(name) || !Object.hasOwn(workspaceTools, name)) throw new Error("TOOL_DENIED");
   return workspaceTools[name].schema.parse(args);

@@ -13,7 +13,7 @@ import { WorkspaceJournal } from "../src/agent-workspace-journal.mjs";
 import { WorkspaceBroker } from "../src/agent-workspace-broker.mjs";
 import { registerWorkspaceBrowser } from "../src/agent-workspace-browser.mjs";
 import { registerWorkspaceExtensions } from "../src/agent-workspace-extensions.mjs";
-import { assessOperation, openCodeReviewer, recordEvidence, reviewContext } from "../src/agent-workspace-review.mjs";
+import { assessOperation, completionReviewer, recordEvidence, reviewContext } from "../src/agent-workspace-review.mjs";
 import { workspaceOutput } from "../src/agent-workspace-link.mjs";
 import { codexConversation, codexConfig } from "../src/agent-workspace-runtimes.mjs";
 import { parseWorkspaceCall, publicTools, workspaceTools } from "../src/agent-workspace-tools.mjs";
@@ -114,7 +114,7 @@ test("restricted profiles cannot upgrade a chat or defaults through the UI proto
 test("model-created session has its own persistent chat with same owner, scope, model and read-only tools", async t => {
   const done = Promise.withResolvers();
   const { broker, create, run, journal, calls } = setup(t, async (chat, tools, text, invoke) => {
-    assert.deepEqual(tools.map(tool => tool.name), ["remote_read", "workspace_new_session"]);
+    assert.deepEqual(tools.map(tool => tool.name), ["remote_read", "workspace_new_session", "help"]);
     if (text === "parent") {
       await assert.rejects(invoke("workspace_new_session", { task: "child", device: "server" }));
       return invoke("workspace_new_session", { task: "child" });
@@ -422,7 +422,7 @@ test("OpenCode review uses the bound inference endpoint with no action tools", a
   });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => server.close());
-  const review = openCodeReviewer(server.address().port, "fixture", "agy/model");
+  const review = completionReviewer(server.address().port, "fixture", "agy/model");
   const result = await assessOperation(review, { currentTask: "location", name: "shell_exec", args: { command: "pwd" }, context: {} }, t.signal);
   assert.equal(result.allow, true);
 });

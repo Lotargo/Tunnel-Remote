@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { AgentWorkspaceConnections } from "./agent-workspace.mjs";
 import { assessOperation, mandatoryReview, recordEvidence, reviewContext, unavailable } from "./agent-workspace-review.mjs";
-import { parseWorkspaceCall, publicTools, sessionTools, workspaceTools } from "./agent-workspace-tools.mjs";
+import { parseWorkspaceCall, workspaceCatalog, sessionTools, workspaceTools } from "./agent-workspace-tools.mjs";
 
 const id = z.uuid();
-const provider = z.enum(["codex", "opencode"]);
+const provider = z.enum(["codex", "opencode", "agy"]);
 const accessMode = z.enum(["ask", "auto", "full"]);
 async function reviewWithTimeout(review, input, signal) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(45000)]);
@@ -88,7 +88,7 @@ export class WorkspaceBroker {
       case "providers": return [
         { id: "codex", name: "Codex", available: this.runtimes.available("codex") },
         { id: "opencode", name: "OpenCode", available: this.runtimes.available("opencode") },
-        { id: "agy", name: "Antigravity", available: false, experimental: true },
+        { id: "agy", name: "Antigravity", available: this.runtimes.available("agy") },
       ];
       case "models": return this.models(request.provider);
       case "list": return journal.list(owner, workspace).map(chat => ({
@@ -212,9 +212,11 @@ export class WorkspaceBroker {
     const previousRequests = journal.history(owner, workspace, chatId)
       .filter(message => message.role === "user").slice(-2).map(message => message.body);
     const evidence = {};
+    const { tools, help } = workspaceCatalog(this.names, chat.provider);
     let toolQueue = Promise.resolve();
     const execute = async (name, args) => {
       signal.throwIfAborted();
+      if (name === "help") return help(args);
       const session = chat.provider === "codex" && Object.hasOwn(sessionTools, name);
       const parsed = session ? sessionTools[name].schema.parse(args) : parseWorkspaceCall(this.names, name, args);
       const operation = randomUUID();
@@ -299,8 +301,6 @@ export class WorkspaceBroker {
       signal.throwIfAborted();
       runtime = this.#runtimes.get(chatId);
       if (!runtime) {
-        const tools = publicTools(this.names);
-        if (chat.provider === "codex") tools.push(...publicTools(Object.keys(sessionTools), sessionTools));
         runtime = await this.runtimes.open(chat, tools, signal);
         signal.throwIfAborted();
         this.#runtimes.set(chatId, runtime);
