@@ -24,7 +24,7 @@ export async function runMcp(file, pairHash) {
   let agent;
   let full;
   let notebook;
-  let stopBrowser;
+  let stopBrowser, stopExtensions;
   let stopped = false;
   function stop() {
     if (stopped) return;
@@ -33,6 +33,7 @@ export async function runMcp(file, pairHash) {
     full?.close();
     agent?.close();
     backend?.close();
+    void stopExtensions?.().catch(() => {});
     void stopBrowser?.().catch(() => {});
     void server.close();
   }
@@ -53,7 +54,7 @@ export async function runMcp(file, pairHash) {
             { type: "image", data: png, mimeType: "image/png" }] };
         }
         if (Buffer.isBuffer(value)) {
-          return { content: [{ type: "image", data: value.toString("base64"), mimeType: "image/png" }] };
+          return { content: [{ type: "image", data: value.toString("base64"), mimeType: name === "client_view_image" && value[0] === 255 ? "image/jpeg" : "image/png" }] };
         }
         return { content: [{ type: "text", text: JSON.stringify(value) }] };
       } catch (error) {
@@ -125,9 +126,16 @@ export async function runMcp(file, pairHash) {
     }));
   if (access === "full") {
     const { registerFullAccess } = await import("./full-access.mjs");
+    if (pairHash && process.env.TR_WORKSPACE_CLIENT === "1") {
+      const { registerWorkspaceBrowser } = await import("./agent-workspace-browser.mjs");
+      const { registerWorkspaceExtensions } = await import("./agent-workspace-extensions.mjs");
+      stopExtensions = await registerWorkspaceExtensions(tool);
+      if (stopped) return stopExtensions?.();
+      stopBrowser = registerWorkspaceBrowser(tool, process.connected ? { headless: true, panel: process } : {});
+    }
     full = await registerFullAccess(tool);
     if (stopped) return full.close();
-    if (pairHash !== undefined && process.connected && process.send) {
+    if (pairHash !== undefined && process.connected && process.send && process.env.TR_WORKSPACE_CLIENT !== "1") {
       notebook = registerNotebookTools(tool, process);
     }
   } else if (access === "agent") {

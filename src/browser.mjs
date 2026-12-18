@@ -4,7 +4,7 @@ import { isSea } from "node:sea";
 import { z } from "zod";
 import packageInfo from "../package.json" with { type: "json" };
 
-function loadChromium() {
+export function loadChromium() {
   // Playwright loads its own assets relative to its package, outside the SEA bundle.
   const load = createRequire(import.meta.url);
   const pkg = isSea() ? join(dirname(process.execPath), "runtime", "playwright-core") : "playwright-core";
@@ -12,6 +12,31 @@ function loadChromium() {
     throw new Error("Playwright version mismatch");
   }
   return load(pkg).chromium;
+}
+
+// Playwright includes password input values in its AI tree. Resolve the
+// protected controls by reference, including frames, without touching the DOM.
+const protectedFields = [
+  'input[type="password" i]', 'input[autocomplete~="current-password" i]',
+  'input[autocomplete~="new-password" i]', 'input[autocomplete~="one-time-code" i]',
+  'input[autocomplete~="cc-csc" i]',
+].join(",");
+
+export async function browserSnapshot(page) {
+  const protectedRefs = new Set();
+  // Each locator snapshot replaces the frame's reference table. Capture the
+  // whole page last so getByRef can still resolve every field and button.
+  await Promise.all(page.frames().map(async frame => {
+    const inputs = await frame.locator(protectedFields).all();
+    await Promise.all(inputs.map(async input => {
+      const nodes = await input.ariaSnapshotJSON({ mode: "ai", timeout: 1500 });
+      for (const node of nodes) if (node.ref) protectedRefs.add(node.ref);
+    }));
+  }));
+  const tree = await page.ariaSnapshot({ mode: "ai", timeout: 5000 });
+  if (!protectedRefs.size) return tree;
+  return tree.replace(/\[ref=((?:f\d+)?e\d+)\].*/g, (tail, ref) =>
+    protectedRefs.has(ref) ? "[ref=" + ref + "] [protected]" : tail);
 }
 
 async function restrictRequests(context, { startUrl, mode }) {
@@ -67,7 +92,7 @@ export function registerBrowser(config, tool) {
   async function snapshot() {
     checkPage();
     const id = ++revision;
-    const tree = await page.ariaSnapshot({ mode: "ai", timeout: 5000 });
+    const tree = await browserSnapshot(page);
     checkPage();
     if (revision !== id) throw new Error("Navigation in progress");
     return { revision: id, tree: tree.slice(0, 32000), truncated: tree.length > 32000 };
