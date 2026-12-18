@@ -6,6 +6,23 @@ import test from "node:test";
 import { notebookStream, noteText } from "../src/notebook.mjs";
 import { registerNotebookTools } from "../src/notebook-tools.mjs";
 
+test("workspace messages use a negotiated bounded channel separate from MCP", async () => {
+  const left = { stdin: new PassThrough(), stdout: new PassThrough() };
+  const right = { stdin: new PassThrough(), stdout: new PassThrough() };
+  const received = Promise.withResolvers();
+  const host = notebookStream(left, "host", () => {}, assert.fail, false, undefined, undefined, undefined, received.resolve);
+  const client = notebookStream(right, "client", () => {}, assert.fail, false, undefined, undefined, undefined, () => {});
+  const parts = [];
+  host.stdout.on("data", chunk => parts.push(chunk));
+  right.stdin.on("data", chunk => { for (let i = 0; i < chunk.length; i += 701) left.stdout.write(chunk.subarray(i, i + 701)); });
+  const payload = { type: "event", event: "Тестовый ответ ".repeat(9000) };
+  client.stdin.write(Buffer.from("mcp-before"));
+  assert.ok(client.sendWorkspace(payload));
+  await new Promise(resolve => client.stdin.write(Buffer.from("mcp-after"), resolve));
+  assert.deepEqual(await received.promise, payload);
+  assert.equal(Buffer.concat(parts).toString(), "mcp-beforemcp-after");
+});
+
 test("agent history is bounded, cancellation frees wait slots and revocation clears tools", async () => {
   const ipc = Object.assign(new EventEmitter(), { connected: true });
   const tools = new Map();

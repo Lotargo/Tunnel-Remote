@@ -19,7 +19,7 @@ function executable(name) {
   return name + ".exe";
 }
 
-export function startTransport(provider, cwd = process.cwd()) {
+export function startTransport(provider, cwd = process.cwd(), launch) {
   const codex = provider === "codex" || provider === "codex-live";
   if (!codex && !["opencode","agy"].includes(provider)) throw new Error("Неизвестный агент.");
   const args = codex ? ["app-server"] : ["acp"];
@@ -27,9 +27,11 @@ export function startTransport(provider, cwd = process.cwd()) {
     args.push("proxy");
     if (process.env.TR_CODEX_SOCKET) args.push("--sock",process.env.TR_CODEX_SOCKET);
   }
-  const child = spawn(executable(codex ? "codex" : provider), args,
-    { cwd, windowsHide:true, shell:false, stdio:["pipe","pipe","ignore"] });
+  const child = spawn(launch?.command ?? executable(codex ? "codex" : provider), launch?.args ?? args,
+    { cwd, env:launch?.env, windowsHide:true, shell:false, stdio:["pipe","pipe",launch?.stderr ?? "ignore"] });
+  if (launch?.onStderr && child.stderr) child.stderr.setEncoding("utf8").on("data", launch.onStderr);
   const pending = new Map();
+  const childExited = new Promise(resolve => child.once("close", resolve));
   // "app-server proxy" tunnels the local socket byte-for-byte, including the WS handshake.
   // HTTP uses only the spawned process pipes. No TCP listener and no network fallback.
   const ws = provider === "codex-live" ? new WebSocket("ws://localhost/", {
@@ -45,6 +47,7 @@ export function startTransport(provider, cwd = process.cwd()) {
     else if (ws.readyState === WebSocket.OPEN) ws.send(body);
   };
   const rpc = {
+    childExited,
     request(method, params, timeout = 30000) {
       return new Promise((resolve, reject) => {
         if (closed) return reject(new Error("Канал агента закрыт."));
@@ -53,7 +56,7 @@ export function startTransport(provider, cwd = process.cwd()) {
           pending.delete(id);
           reject(new Error("Истекло время ожидания " + method));
         }, timeout);
-        pending.set(id, {resolve,reject,timer});
+        pending.set(id, {resolve,reject,timer,method});
         send({method,params,id});
       });
     },
@@ -91,8 +94,10 @@ export function startTransport(provider, cwd = process.cwd()) {
       const match = pending.get(id);
       pending.delete(id);
       clearTimeout(match.timer);
-      if (error) match.reject(new Error("Запрос агента отклонён (" + error.code + ")."));
-      else match.resolve(result);
+      if (error) {
+        try { launch?.onRpcError?.(match.method,error); } catch { /* diagnostic callback */ }
+        match.reject(new Error("Запрос агента отклонён (" + error.code + ")."));
+      } else match.resolve(result);
     }
   }
   if (ws) {

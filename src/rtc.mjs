@@ -114,7 +114,7 @@ export async function listenRtc(port, key, { stun, lan, endpoint, report, onChan
   };
 }
 
-export async function dialRtc(key, { endpoint, stun, lan, invitation = false, notebook = false, cancel }) {
+export async function dialRtc(key, { endpoint, stun, lan, invitation = false, notebook = false, workspace = false, cancel }) {
   const signal = AbortSignal.any([AbortSignal.timeout(invitation ? invitationTimeout : timeout), ...(cancel ? [cancel] : [])]);
   signal.throwIfAborted();
   const peer = startPeer("offer", stun, invitation);
@@ -124,6 +124,7 @@ export async function dialRtc(key, { endpoint, stun, lan, invitation = false, no
     let offer = await peerLine(peer);
     // Legacy peers ignore extra JSON fields in the session description.
     if (invitation && notebook) offer = JSON.stringify({ ...JSON.parse(offer), notebook: 1, notebookAgent: 1, files: 1, manager: 1, desktop: 1 });
+    if (invitation && workspace) offer = JSON.stringify({ ...JSON.parse(offer), agentWorkspace: 1 });
     const answer = await exchange(endpoint, key, offer, signal, lan, invitation);
     peer.stdin.write(answer + "\n");
     if (await peerLine(peer) !== "OPEN" || await peerLine(peer) !== (invitation ? "PAIRED" : "READY")) {

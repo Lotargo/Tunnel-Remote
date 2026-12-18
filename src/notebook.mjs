@@ -6,7 +6,7 @@ export const noteText = z.string().max(1000).trim().min(1)
 
 // Only negotiated PC sessions use frames: kind, uint16 byte count, payload.
 // The stdio endpoints see the original MCP bytes, never notebook traffic.
-const mcp = 0, host = 1, client = 2, agent = 3, revoked = 4, files = 5, desktop = 6;
+const mcp = 0, host = 1, client = 2, agent = 3, revoked = 4, files = 5, desktop = 6, workspace = 7;
 const authors = [null, "host", "client", "agent"];
 const limit = 16384;
 function frame(kind, bytes) {
@@ -17,10 +17,12 @@ function frame(kind, bytes) {
   return packet;
 }
 
-export function notebookStream(peer, role, display, fail, agentEnabled = false, onRevoke, onFile, onDesktop) {
+export function notebookStream(peer, role, display, fail, agentEnabled = false, onRevoke, onFile, onDesktop, onWorkspace) {
   const owner = role === "host";
   const decode = new TextDecoder("utf-8", { fatal: true });
   let pending = Buffer.alloc(0);
+  let workspacePending = Buffer.alloc(0);
+  const workspaceLimit = 3 * 1024 * 1024;
   let burst = 0, since = performance.now();
   function writeNote(kind, text, requestId) {
     if (peer.stdin.writableLength > 1024 * 1024) return fail();
@@ -28,6 +30,18 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
     if (owner) display(authors[kind], text, requestId);
   }
   function receive(kind, data) {
+    if (kind === workspace && onWorkspace) {
+      workspacePending = Buffer.concat([workspacePending, data]);
+      while (workspacePending.length >= 4) {
+        const length = workspacePending.readUInt32BE();
+        if (!length || length > workspaceLimit) throw new Error("Invalid workspace frame");
+        if (workspacePending.length < length + 4) break;
+        const message = JSON.parse(decode.decode(workspacePending.subarray(4, length + 4)));
+        workspacePending = workspacePending.subarray(length + 4);
+        onWorkspace(message);
+      }
+      return;
+    }
     if (kind === files && onFile) {
       onFile(JSON.parse(decode.decode(data)));
       return;
@@ -69,7 +83,7 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
       } catch (error) { return done(error); }
       done();
     },
-    flush(done) { done(pending.length ? new Error("Incomplete frame") : null); },
+    flush(done) { done(pending.length || workspacePending.length ? new Error("Incomplete frame") : null); },
   });
   const stdin = new Writable({
     write(chunk, _, done) {
@@ -85,6 +99,15 @@ export function notebookStream(peer, role, display, fail, agentEnabled = false, 
   stdin.on("error", fail);
   peer.stdout.pipe(stdout);
   return {
+    sendWorkspace(message) {
+      if (!onWorkspace || peer.stdin.destroyed) return false;
+      const body = Buffer.from(JSON.stringify(message));
+      if (!body.length || body.length > workspaceLimit || peer.stdin.writableLength > workspaceLimit) { fail(); return false; }
+      const length = Buffer.alloc(4); length.writeUInt32BE(body.length);
+      const bytes = Buffer.concat([length, body]);
+      for (let i = 0; i < bytes.length; i += limit) peer.stdin.write(frame(workspace, bytes.subarray(i, i + limit)));
+      return true;
+    },
     sendFile(packet) {
       if (onFile && !peer.stdin.destroyed) peer.stdin.write(frame(files, Buffer.from(JSON.stringify(packet))));
     },
