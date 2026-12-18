@@ -38,11 +38,11 @@ internal sealed partial class App : Forms.IWin32Window
     readonly TextBox incoming, path, endpoint, key, stun, ticket;
     readonly TextBlock phase, heading, hint, code, scope, status, warning, action;
     readonly Button toClient, toHost, start, stop, adapter;
-    readonly CheckBox quiet, grantNotebook;
+    readonly CheckBox quiet, grantNotebook, workspaceMode;
     readonly Button openBook;
     Notebook book;
     bool serving, running, quitting, dark;
-    string config, state, selectedFolder = "", selectedProfile = "";
+    string config, state, workspaceUrl, selectedFolder = "", selectedProfile = "";
     long expiry;
 
     public class SessionRow
@@ -75,6 +75,8 @@ internal sealed partial class App : Forms.IWin32Window
         public ManagerData result { get; set; }
         public TransferEvent transfer { get; set; }
         public bool notebook { get; set; }
+        public bool workspace { get; set; }
+        public string workspaceUrl { get; set; }
         public bool internet { get; set; }
         public string transport { get; set; }
         public bool canGrantNotebook { get; set; }
@@ -146,6 +148,8 @@ internal sealed partial class App : Forms.IWin32Window
         adapter = Get<Button>("Adapter");
         quiet = Get<CheckBox>("Quiet");
         grantNotebook = Get<CheckBox>("GrantNotebook");
+        workspaceMode = Get<CheckBox>("WorkspaceMode");
+        Get<Button>("OpenWorkspace").Click += delegate { OpenWorkspace(); };
         Get<Button>("RevokeNotebook").Click += delegate { Send(new { action = "revokeNotebook" }); };
         openBook = Get<Button>("OpenBook");
         try { quiet.IsChecked = Object.Equals(Registry.GetValue(ThemeKey, "Quiet", 0), 1); }
@@ -281,6 +285,8 @@ internal sealed partial class App : Forms.IWin32Window
 
     void CloseBook()
     {
+        workspaceUrl = null;
+        Show(Get<Button>("OpenWorkspace"), false);
         ResetDesktop();
         ResetFiles();
         grantNotebook.IsChecked = false;
@@ -315,6 +321,9 @@ internal sealed partial class App : Forms.IWin32Window
         Show(Get<StackPanel>("PhoneNetwork"), phone);
         Show(Get<StackPanel>("IncomingGroup"), !PhoneInternet);
         Show(Get<StackPanel>("Host"), isHost);
+        Show(workspaceMode, !phone);
+        workspaceMode.Content = isHost ? "Рабочая область с ИИ-агентами" : "Предоставить Codex и OpenCode этому ПК";
+        if (phone) workspaceMode.IsChecked = false;
         Show(Get<StackPanel>("Live"), false);
         Show(warning, false);
         Show(adapter, !isHost && !phone);
@@ -641,10 +650,11 @@ internal sealed partial class App : Forms.IWin32Window
         if (!serving) {
             if (incoming.Text.Trim().Length == 0) { Warn("Вставьте приглашение с хоста."); return; }
             start.IsEnabled = false;
-            Send(new { action = "client", invite = incoming.Text.Trim(), phone = phone });
+            Send(new { action = "client", invite = incoming.Text.Trim(), phone = phone, workspace = !phone && workspaceMode.IsChecked == true });
             return;
         }
         var values = new Dictionary<string, object> { { "action", "host" } };
+        if (workspaceMode.IsChecked == true) values["workspace"] = true;
         if (grant.SelectedIndex == 0) {
             values["full"] = true;
         } else {
@@ -674,6 +684,15 @@ internal sealed partial class App : Forms.IWin32Window
             worker.StandardInput.BaseStream.Write(line, 0, line.Length);
             worker.StandardInput.BaseStream.Flush();
         } catch { Disconnected(); }
+    }
+
+    void OpenWorkspace()
+    {
+        Uri url;
+        if (!Uri.TryCreate(workspaceUrl, UriKind.Absolute, out url) || url.Scheme != "http" ||
+            url.Host != "127.0.0.1" || url.Port <= 0 || url.AbsolutePath != "/" || String.IsNullOrEmpty(url.Fragment)) return;
+        try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
+        catch { Warn("Не удалось открыть рабочую область."); }
     }
 
     void Disconnected()
@@ -803,6 +822,7 @@ internal sealed partial class App : Forms.IWin32Window
                 (phone ? "В общей сети выберите «Локальная сеть»." : "В общей сети можно выбрать локальный адрес хоста."));
             else if (state == "phoneError") Warn("Нужен Tunnel Assistant 0.3.0 с поддержкой трансляции. Проверьте приглашение.");
             else if (state == "bridgeLost") Warn("Связь с агентом потеряна. Проверьте задачу на ПК перед повторным подключением.");
+            else if (state == "workspaceMismatch") Warn("Включите режим рабочей области на обоих компьютерах и повторите подключение.");
             else Warn(serving ? "Не удалось открыть сеанс. Проверьте профиль доступа, сеть и папку runtime." :
                 "Проверьте приглашение, доступность хоста и часы обоих компьютеров.");
             return;
@@ -810,9 +830,21 @@ internal sealed partial class App : Forms.IWin32Window
         Show(warning, false);
         Show(Get<StackPanel>("Client"), false);
         Show(Get<StackPanel>("Host"), false);
+        Show(workspaceMode, false);
         Show(Get<StackPanel>("Live"), true);
         Show(Get<StackPanel>("Invitation"), state == "inviting");
         Show(code, verify);
+        if (state == "connected" && m.workspace) {
+            phase.Text = serving ? "Рабочая область подключена" : "Сервер агентов подключён";
+            scope.Text = serving ? "Создавайте чаты и работайте с агентами на этом ПК." : "Чаты и инструменты привязаны к подтверждённому клиенту.";
+            status.Text = "Закрытие соединения остановит рабочие операции.";
+            Show(adapter, false);
+            workspaceUrl = m.workspaceUrl;
+            Show(Get<Button>("OpenWorkspace"), serving && !String.IsNullOrEmpty(workspaceUrl));
+            if (serving) OpenWorkspace();
+            Show(scope, true);
+            return;
+        }
         string route = m.transport == "relay" ? "Ретранслятор OpenTunnel" :
             m.transport == "direct" ? "Напрямую через WebRTC" : null;
         Get<ScrollViewer>("Body").ScrollToTop();

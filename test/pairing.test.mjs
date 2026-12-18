@@ -13,6 +13,8 @@ import { invitation, parseInvitation } from "../src/pairing.mjs";
 import { createSignalServer } from "../src/signal-server.mjs";
 import { createPairKey, readPairKey } from "../src/rtc-signal.mjs";
 import { grant } from "../src/signal-protocol.mjs";
+import { randomUUID } from "node:crypto";
+import WebSocket from "ws";
 
 test("invitations use fresh keys, expire and reject malformed routes", () => {
   const local = "192.168.10.1:8888";
@@ -25,6 +27,107 @@ test("invitations use fresh keys, expire and reject malformed routes", () => {
     invitation("https://x:y@server.test"), invitation("https://server.test/path")]) {
     assert.throws(() => parseInvitation(data));
   }
+});
+
+for (const full of [false, true]) test("workspace pairing exposes the private chat API without the paired MCP adapter " + (full ? "(full)" : "(read only)"), {
+  skip: process.env.TR_RTC_TEST !== "1", timeout: process.env.TR_WORKSPACE_CATALOG_TEST === "1" ? 180000 : 60000,
+}, async t => {
+  const home = await mkdtemp(join(tmpdir(), "tr-workspace-pair-"));
+  const folder = join(home, "project"); await mkdir(folder);
+  const children = [];
+  let socket;
+  t.after(async () => {
+    socket?.terminate();
+    for (const child of children) child.stdin.end();
+    await Promise.all(children.map(child => child.exitCode === null && !child.signalCode
+      ? once(child, "close", { signal: AbortSignal.timeout(6000) }).catch(() => child.kill()) : null));
+    await rm(home, { recursive: true, force: true, maxRetries: 5 });
+  });
+  function panel(name) {
+    const executable = process.env.TR_EXE || process.execPath;
+    const args = process.env.TR_EXE ? [] : [resolve("src/cli.mjs")];
+    const currentAuth = name === "agent" && process.env.TR_WORKSPACE_CATALOG_TEST === "1";
+    const child = spawn(executable, [...args, "panel-engine"], {
+      env: { ...process.env, TR_RTC_LOOPBACK_ONLY: "1", TUNNEL_REMOTE_DATA_DIR: join(home, name), ...(currentAuth ? {} : { HOME: home, USERPROFILE: home }) },
+      stdio: ["pipe", "pipe", "inherit"], windowsHide: true,
+    });
+    children.push(child); child.stdin.on("error", () => {});
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    return {
+      send: (action, fields = {}) => child.stdin.write(JSON.stringify({ action, ...fields }) + "\n"),
+      next: async state => {
+        const line = await lines.next(); assert.ok(!line.done);
+        const message = JSON.parse(line.value); assert.equal(message.state, state); return message;
+      },
+    };
+  }
+  const client = panel("client"), agent = panel("agent");
+  await Promise.all([client.next("ready"), agent.next("ready")]);
+  client.send("host", { ...(full ? { full } : { folder }), bind: "127.0.0.1", workspace: true });
+  await client.next("starting"); const { invite } = await client.next("inviting");
+  agent.send("client", { invite, workspace: true }); await agent.next("starting");
+  const [a, b] = await Promise.all([client.next("verify"), agent.next("verify")]);
+  assert.equal(a.code, b.code); assert.equal(a.canGrantNotebook, false);
+  agent.send("confirm"); await agent.next("waiting"); client.send("confirm"); await client.next("waiting");
+  const [connected, provider] = await Promise.all([client.next("connected"), agent.next("connected")]);
+  assert.equal(provider.workspace, true); assert.equal(connected.workspace, true);
+  const url = new URL(connected.workspaceUrl);
+  for (const asset of ["/workspace.js", "/workspace-shell.js", "/workspace-git.js", "/workspace-browser.js", "/workspace.css", "/fonts/TunnelSans-Regular.ttf", "/fonts/TunnelSans-SemiBold.ttf"]) {
+    const response = await fetch(new URL(asset, url));
+    assert.equal(response.status, 200);
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+  }
+  socket = new WebSocket(`ws://${url.host}/ws/${url.hash.slice(1)}`, { origin: url.origin });
+  const online = Promise.withResolvers(); const responses = new Map();
+  let display;
+  socket.on("message", bytes => {
+    const message = JSON.parse(bytes.toString());
+    if (message.type === "status" && message.display) display = message.display;
+    if (message.type === "status" && message.online) online.resolve();
+    if (message.type === "response") { responses.get(message.id)?.(message); responses.delete(message.id); }
+  });
+  await once(socket, "open"); await online.promise;
+  assert.deepEqual(display, full ? { access: "Полный доступ", project: "Этот компьютер" } : { access: "Только чтение", project: "project" });
+  const request = command => new Promise(resolve => {
+    const id = randomUUID(); responses.set(id, resolve); socket.send(JSON.stringify({ type: "request", id, command }));
+  });
+  const providers = (await request({ action: "providers" })).result;
+  const watch = { action: "browser", op: "watch", token: randomUUID(), width: 800, height: 600 };
+  assert.ok((await request({ ...watch, chat: randomUUID() })).error);
+  if (full) assert.equal((await request(watch)).result, true);
+  else assert.ok((await request(watch)).error);
+  assert.equal(providers.find(item => item.id === "agy").available, false);
+  if (!full && process.env.TR_WORKSPACE_CATALOG_TEST === "1") {
+    for (const provider of ["codex", "opencode"]) {
+      assert.equal(providers.find(item => item.id === provider).available, true);
+      const { result, error } = await request({ action: "models", provider });
+      assert.equal(error, undefined); assert.ok(result.length > 0);
+      assert.ok(result.some(model => model.efforts?.length > 0));
+      t.diagnostic(`${provider} catalogue: ${result.length} models`);
+    }
+  }
+  assert.deepEqual((await request({ action: "accessDefault" })).result, { mode: "ask", available: full });
+  const open = { action: "git", op: "open", path: folder };
+  if (full) {
+    execFileSync("git", ["init", "-q", "-b", "main", folder], { windowsHide: true });
+    await writeFile(join(folder, "check.txt"), "paired workspace\n");
+    const { result, error } = await request(open);
+    assert.equal(error, undefined);
+    assert.equal(result.files[0].path, "check.txt");
+    const { repo, version } = result;
+    const diff = await request({ action: "git", op: "diff", repo, version, item: 0, group: "worktree" });
+    assert.match(diff.result.patch, /\+paired workspace/);
+  } else assert.match((await request(open)).error, /полном доступе/);
+  if (full) {
+    for (const mode of ["full", "auto", "ask"]) {
+      assert.deepEqual((await request({ action: "accessDefault", mode })).result, { mode, available: true });
+    }
+  } else assert.equal((await request({ action: "accessDefault", mode: "full" })).error, "TOOL_DENIED");
+  assert.deepEqual((await request({ action: "list" })).result, []);
+  assert.equal((await request({ action: "history", chat: randomUUID() })).error, "CHAT_UNAVAILABLE");
+  await assert.rejects(readFile(join(home, "agent", "active.pair-session")), { code: "ENOENT" });
+  const closed = once(socket, "close"); client.send("stop");
+  await client.next("closed"); await agent.next("closed"); await closed;
 });
 
 for (const mode of ["lan", "notebook", "server", "reject", "changed", "internet"]) {

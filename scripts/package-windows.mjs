@@ -50,6 +50,14 @@ try {
   const desktopHtml = join(stage, "desktop.html");
   const desktopScript = join(stage, "viewer.js");
   await Promise.all([writeFile(desktopHtml, html), writeFile(desktopScript, script)]);
+  const workspaceAssets = [
+    "agent-workspace.html", "agent-workspace-ui.js", "agent-workspace-shell.js", "agent-workspace-git.js", "agent-workspace-browser.js", "agent-workspace-ui.css",
+    "fonts/TunnelSans-Regular.ttf", "fonts/TunnelSans-SemiBold.ttf",
+  ];
+  await mkdir(join(stage, "fonts"), { recursive: true });
+  for (const name of workspaceAssets) {
+    await copyFile(join(root, name.startsWith("fonts/") ? "native" : "src", name), join(stage, name));
+  }
   const executable = join(stage, executableName);
   const configuration = join(stage, "sea.json");
   await writeFile(configuration, JSON.stringify({
@@ -58,7 +66,8 @@ try {
     mainFormat: "module",
     output: executableName,
     disableExperimentalSEAWarning: true,
-    assets: { "desktop.html": basename(desktopHtml), "viewer.js": basename(desktopScript) },
+    assets: { "desktop.html": basename(desktopHtml), "viewer.js": basename(desktopScript),
+      ...Object.fromEntries(workspaceAssets.map(name => [name, name])) },
   }));
   execFileSync(process.execPath, ["--build-sea", basename(configuration)], { cwd: stage, stdio: "inherit" });
   execFileSync(executable, ["--version"], { stdio: "inherit" });
@@ -93,7 +102,8 @@ try {
     ...rtcNotices(),
   ].join("\n\n"));
   const documents = ["README.md", "mcp.agent.example.json", "mcp.mxc.example.json", "mcp.workstation.example.json",
-    "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm"];
+    "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm", "docs/agent-workspace-shell.md",
+    "docs/agent-workspace-architecture.md", "docs/agent-workspace-lab.md"];
   documents.push("android/assistant/README.md", "android/lab/README.md", "android/lists/ListsActivity.java",
     "docs/assets/tunnel-remote.svg", "docs/assets/windows-sessions.png", "docs/assets/windows-host.png",
     "docs/assets/windows-client.png", "docs/assets/windows-connected.png", "docs/assets/windows-notebook.png", "docs/assets/windows-relay.png",
@@ -111,6 +121,11 @@ try {
   await buildSignal(stage);
   documents.push("signal-server.cjs");
   await cp(join(root, "node_modules/playwright-core"), join(stage, "runtime/playwright-core"), { recursive: true });
+  const workspaceRuntime = join(stage, "runtime/agent-workspace");
+  await mkdir(workspaceRuntime, { recursive: true });
+  for (const name of ["AgentWorkspaceAppContainer.cs", "agent-workspace-proxy.mjs", "agent-workspace-mcp.mjs", "agent-workspace-acp.Dockerfile", "agent-workspace-fixture-model.mjs"])
+    await copyFile(join(root, "scripts", name), join(workspaceRuntime, name));
+  await copyFile(process.execPath, join(workspaceRuntime, "node.exe"));
   buildWindow(join(stage, "runtime"));
   buildRtc(join(stage, "runtime"));
 

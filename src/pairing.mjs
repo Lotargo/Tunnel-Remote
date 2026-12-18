@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, hkdfSync, randomBytes } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir, networkInterfaces } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { isSea } from "node:sea";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,8 @@ import { PhoneBridge } from "./phone-bridge.mjs";
 import { dialInternet, hostInternet, parseInternet } from "./internet.mjs";
 import { startFullDesktop } from "./full-access.mjs";
 import { RemoteDesktopClient, RemoteDesktopHost } from "./remote-desktop.mjs";
+import { WorkspaceLinkServer, workspaceHello } from "./agent-workspace-link.mjs";
+import { WorkspaceUi } from "./agent-workspace-ui.mjs";
 import { isShortCode, publishShortCode, resolveShortCode } from "./short-code.mjs";
 import packageInfo from "../package.json" with { type: "json" };
 
@@ -31,8 +33,8 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("file"), command:z.unknown() }),
   z.strictObject({ action: z.literal("host"), full: z.boolean().optional(), folder: path.optional(), profile: path.optional(),
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
-    stun: z.string().max(255).optional(), internet: z.boolean().optional() }),
-  z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional() }),
+    stun: z.string().max(255).optional(), internet: z.boolean().optional(), workspace: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional(), workspace: z.boolean().optional() }),
   z.strictObject({ action: z.literal("phoneInvite") }),
   z.strictObject({ action:z.literal("sessions"), provider:z.enum(["codex","opencode","agy"]),
     folder:path.optional(), revision:z.number().int().positive() }),
@@ -112,8 +114,14 @@ async function prepare(options, session) {
     throw new Error("Выберите профиль agent с отказом по умолчанию.");
   }
   session.full = config.access === "full";
+  if (options.workspace) session.workspaceDisplay = {
+    access: session.full ? "Полный доступ" : options.folder ? "Только чтение" : "По профилю",
+    project: options.folder ? basename(options.folder) : session.full ? "Этот компьютер" : basename(config.profilePath),
+  };
   session.file = config.profilePath;
   session.hash = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  if (options.workspace) session.workspaceScope = createHash("sha256").update(options.full ? "full" :
+    options.folder ? "folder:" + join(options.folder).toLowerCase() : "profile:" + config.profilePath.toLowerCase()).digest("hex");
   if (session.full) return "Полный доступ к ПК";
   return options.folder ? "Чтение файлов" : Object.keys(config)
     .filter(k => ["files", "window", "browser", "computer", "opencode", "vm"].includes(k)).join(", ");
@@ -156,6 +164,8 @@ export class PairSession {
   }
   async start(options) {
     this.role = options.action;
+    this.workspaceMode = !!options.workspace;
+    if (this.workspaceMode && options.phone) throw new Error("Рабочая область доступна между ПК.");
     const internet = options.action === "phoneInvite" || !!options.internet ||
       !!options.invite?.startsWith("TR2|") || (!options.phone && isShortCode(options.invite));
     this.emit("starting", { internet });
@@ -176,8 +186,8 @@ export class PairSession {
       if (this.phone && details.hostname) throw new Error("Нужно приглашение с телефона.");
       this.timer(Math.min(ttl, details.expiry - Date.now()));
       const { peer, offer, answer, transport } = details.hostname ?
-        await dialInternet(details, this.controller.signal) : await dialRtc(details.key, {
-        ...details, invitation: true, notebook: !options.phone, cancel: this.controller.signal,
+        await dialInternet(details, this.controller.signal, this.workspaceMode) : await dialRtc(details.key, {
+        ...details, invitation: true, notebook: !options.phone, workspace: this.workspaceMode, cancel: this.controller.signal,
       });
       this.attach(peer, offer, answer, transport);
       return this.waitForApproval();
@@ -233,6 +243,11 @@ export class PairSession {
   async waitForApproval() {
     if (this.closed) return;
     let approval = await peerLine(this.peer).catch(() => null);
+    if (this.workspaceMode) {
+      if (approval !== "APPROVED_WORKSPACE_V1") return this.stop("workspaceMismatch");
+      this.approved = true;
+      return this.join();
+    }
     this.hasDesktop = !this.phone && /^APPROVED_NOTES(_AGENT)?_FILES_MANAGER_DESKTOP_V1$/.test(approval);
     if (this.hasDesktop) approval = approval.replace("_DESKTOP", "");
     this.hasManager=!this.phone && /^APPROVED_NOTES(_AGENT)?_FILES_MANAGER_V1$/.test(approval);
@@ -249,13 +264,15 @@ export class PairSession {
     this.listener?.seal();
     this.peer = peer;
     this.transport = transport;
+    this.workspaceBinding = createHash("sha256").update(offer).update("\0").update(answer).digest("hex");
     if (this.role === "host") {
       const features = JSON.parse(offer);
+      if (!!this.workspaceMode !== (features.agentWorkspace === 1)) return this.stop("workspaceMismatch");
       this.withBook = features.notebook === 1;
       this.hasFiles = this.withBook && features.files === 1;
       this.hasManager = this.hasFiles && features.manager === 1;
       this.hasDesktop = this.hasManager && features.desktop === 1 && !!this.full && process.platform === "win32";
-      this.canGrantNotebook = this.withBook && features.notebookAgent === 1;
+      this.canGrantNotebook = !this.workspaceMode && this.withBook && features.notebookAgent === 1;
     }
     peer.once("close", () => this.stop());
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
@@ -267,7 +284,9 @@ export class PairSession {
     if (this.role === "client") return this.join();
     this.notebookAgent = this.canGrantNotebook && grantNotebook;
     const env = { ...process.env };
-    if (this.full && process.platform === "win32") {
+    if (this.workspaceMode && this.full) env.TR_WORKSPACE_CLIENT = "1";
+    else delete env.TR_WORKSPACE_CLIENT;
+    if (this.full && !this.workspaceMode && process.platform === "win32") {
       try {
         this.fullHelper = await startFullDesktop();
         if (this.closed) { this.fullHelper?.close(); return; }
@@ -279,7 +298,8 @@ export class PairSession {
     }
     // Only the local host can create this session's private IPC channel.
     const stdio = ["pipe", "pipe", "pipe"];
-    if (this.notebookAgent) stdio.push("ipc");
+    const browserPanel = this.workspaceMode && this.full;
+    if (this.notebookAgent || browserPanel) stdio.push("ipc");
     // Fixed MCP entry point, no shell, SSH forwarding or command supplied by the peer.
     const child = this.child = spawn(process.execPath, [...cli, "mcp", "--config", this.file, "--pair-hash", this.hash],
       { stdio, env, windowsHide: true });
@@ -298,6 +318,25 @@ export class PairSession {
     status.once("line", async line => {
       if (line !== "MCP_READY") return this.stop("failed");
       if (this.closed) return child.kill();
+      if (this.workspaceMode) {
+        this.peer.stdin.write("APPROVED_WORKSPACE_V1\n");
+        this.emit("waiting");
+        const ready = await peerLine(this.peer).catch(() => null);
+        if (this.closed || ready !== "WORKSPACE_READY") return this.stop("workspaceMismatch");
+        const channel = this.workspaceChannel(message => this.workspaceUi?.receive(message));
+        channel.stdout.pipe(child.stdin); child.stdout.pipe(channel.stdin);
+        this.workspaceUi = new WorkspaceUi({ channel, signal: this.controller.signal, display: this.workspaceDisplay,
+          full: this.full, browser: browserPanel ? child : undefined });
+        try {
+          const url = await this.workspaceUi.start();
+          const hello = await workspaceHello(this.workspaceBinding, this.workspaceScope);
+          this.controller.signal.throwIfAborted();
+          channel.sendWorkspace(hello);
+          this.timer((this.full ? 12 * 60 : 60) * 60000);
+          this.emit("connected", { workspace: true, workspaceUrl: url, full: !!this.full, transport: this.transport });
+        } catch { this.stop("failed"); }
+        return;
+      }
       if (this.withBook) {
         this.peer.stdin.write("APPROVED_NOTES"+(this.notebookAgent?"_AGENT":"")+(this.hasFiles?"_FILES":"")+(this.hasManager?"_MANAGER":"")+(this.hasDesktop?"_DESKTOP":"")+"_V1\n");
         this.emit("waiting");
@@ -313,6 +352,10 @@ export class PairSession {
         notebook: this.withBook, notebookAgent: this.notebookAgent, transport: this.transport,
       });
     });
+  }
+  workspaceChannel(receive) {
+    this.book = notebookStream(this.peer, this.role, () => {}, () => this.stop("failed"), false, undefined, undefined, undefined, receive);
+    return this.book;
   }
   channel() {
     if (!this.withBook) return this.peer;
@@ -422,6 +465,14 @@ export class PairSession {
     if (this.phone) {
       this.timer(15 * 60000);
       void this.phone.open(this.peer).catch(() => this.stop("phoneError"));
+      return;
+    }
+    if (this.workspaceMode) {
+      this.timer(12 * 60 * 60000);
+      const channel = this.workspaceChannel(message => { void this.workspaceServer?.receive(message); });
+      this.workspaceServer = new WorkspaceLinkServer({ channel, binding: this.workspaceBinding, signal: this.controller.signal, fail: () => this.stop("failed") });
+      this.peer.stdin.write("WORKSPACE_READY\n");
+      this.emit("connected", { workspace: true, transport: this.transport });
       return;
     }
     this.timer((this.hasDesktop ? 12 * 60 : 60) * 60000);

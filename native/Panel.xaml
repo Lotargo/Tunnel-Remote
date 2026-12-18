@@ -346,6 +346,8 @@
               </StackPanel>
               <TextBlock x:Name="Note" Style="{StaticResource Small}" Margin="0,10,0,0"/>
             </StackPanel>
+            <CheckBox x:Name="WorkspaceMode" Margin="0,18,0,0" Foreground="{DynamicResource Strong}"
+                      VerticalContentAlignment="Center" Content="Рабочая область с ИИ-агентами"/>
             <StackPanel x:Name="Live" Visibility="Collapsed">
               <TextBlock x:Name="Phase" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <StackPanel x:Name="Invitation" Margin="0,18,0,0">
@@ -362,6 +364,9 @@
               <TextBlock x:Name="Code" HorizontalAlignment="Center" FontFamily="{DynamicResource Mono}"
                          FontWeight="SemiBold" FontSize="50" Margin="0,14,0,0" AutomationProperties.Name="Код сверки"/>
               <TextBlock x:Name="Scope" Style="{StaticResource Small}" Margin="0,12,0,0"/>
+              <Button x:Name="OpenWorkspace" Visibility="Collapsed" Height="44" Margin="0,16,0,0"
+                      Background="{DynamicResource Mint}" Foreground="{DynamicResource FmInk}" FontWeight="SemiBold"
+                      Content="Открыть рабочую область"/>
               <CheckBox x:Name="GrantNotebook" Visibility="Collapsed" Margin="0,16,0,0" VerticalContentAlignment="Center"
                         Foreground="{DynamicResource Strong}" HorizontalContentAlignment="Stretch">
                 <TextBlock TextWrapping="Wrap" Margin="4,0,0,0" FontSize="14" LineHeight="20"
