@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codex · Tunnel Remote</title>
+  <link rel="stylesheet" href="/workspace.css">
+  <script type="module" src="/workspace.js"></script>
+</head>
+<body>
+  <header id="menubar">
+    <button class="icon-btn" id="toggle-sidebar" data-icon="left" title="Боковая панель (Ctrl+Shift+S)" aria-label="Боковая панель"></button>
+    <button class="icon-btn" id="back" data-icon="back" title="Назад" aria-label="Назад" disabled></button>
+    <button class="icon-btn" id="forward" data-icon="next" title="Вперёд" aria-label="Вперёд" disabled></button>
+    <nav aria-label="Главное меню" id="menus">
+      <button id="file-menu">Файл</button><button id="edit-menu">Правка</button>
+      <button id="view-menu">Вид</button><button id="help-menu">Справка</button>
+    </nav>
+    <div class="window-buttons">
+      <button id="minimize" data-icon="minus" title="Свернуть рабочую область" aria-label="Свернуть рабочую область"></button>
+      <button id="fullscreen" data-icon="maximize" title="Полноэкранный режим" aria-label="Полноэкранный режим"></button>
+      <button id="close-view" data-icon="close" title="Закрыть панель или чат" aria-label="Закрыть панель или чат"></button>
+    </div>
+  </header>
+  <div id="desktop">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <button class="sidebar-workspace" id="workspace-name" data-icon="down"><span id="provider-label">Codex</span></button>
+      <button id="sidebar-options" class="icon-btn" data-icon="filter" title="Параметры боковой панели" aria-label="Параметры боковой панели"></button>
+      <button id="search" class="icon-btn" data-icon="search" title="Поиск чатов (Ctrl+K)" aria-label="Поиск чатов"></button>
+    </div>
+    <button id="new" class="new-thread" data-icon="edit" disabled>Новый чат</button>
+    <input id="chat-search" type="search" placeholder="Поиск чатов" aria-label="Поиск по названию" hidden>
+    <div class="sidebar-scroll">
+      <div id="pinned"></div>
+      <div id="projects"></div>
+      <div class="sidebar-label">
+        <span>Недавние</span>
+        <button id="recent-options" class="icon-btn" data-icon="settings" title="Настроить список" aria-label="Настроить список"></button>
+        <button id="recent-new" class="icon-btn" data-icon="edit" title="Создать чат" aria-label="Создать чат"></button>
+      </div>
+      <nav id="chats" aria-label="Список чатов"></nav>
+    </div>
+    <div class="sidebar-footer">
+      <div id="account-popover" class="codex-popover account-popover" hidden>
+        <div class="account-popover-header">
+          <div class="account-avatar" aria-hidden="true">TR</div>
+          <div class="account-meta"><strong>Tunnel Remote</strong><span id="account-status">Подключение…</span></div>
+        </div>
+        <div class="popover-divider"></div>
+        <button id="menu-appearance" class="popover-item" data-icon="sun">Персонализация</button>
+        <button id="menu-provider" class="popover-item" data-icon="model">Движок и модель</button>
+        <button id="menu-connection" class="popover-item" data-icon="link">Подключение</button>
+        <button id="menu-settings" class="popover-item" data-icon="settings">Настройки<kbd>Ctrl+,</kbd></button>
+        <div class="popover-divider"></div>
+        <button id="menu-help" class="popover-item" data-icon="help">Справка</button>
+        <button id="refresh" class="popover-item" data-icon="reload">Обновить каталог</button>
+      </div>
+      <button id="open-settings" class="sidebar-account-btn" type="button" aria-expanded="false" aria-haspopup="menu">
+        <span class="account-avatar-sm" aria-hidden="true">TR</span>
+        <span class="account-label">Tunnel Remote</span>
+      </button>
+      <button id="connection" aria-label="Состояние туннеля"><span id="status" role="status">Подключение…</span></button>
+    </div>
+    <div class="sash" id="left-sash" role="separator" aria-label="Ширина боковой панели" aria-orientation="vertical"></div>
+  </aside>
+
+  <main id="workspace-main" class="is-welcome">
+    <header class="topbar">
+      <button id="quick-new" class="icon-btn" data-icon="edit" title="Новый чат" aria-label="Новый чат"></button>
+      <button id="heading" class="heading" data-icon="down"><h1 id="title">Новый чат</h1></button>
+      <div class="topbar-actions">
+        <button id="browser-toggle" class="icon-btn" data-icon="globe" title="Браузер" aria-label="Браузер" aria-pressed="false" hidden></button>
+        <button id="git-toggle" class="icon-btn" data-icon="branch" title="Git · Изменения" aria-label="Git · Изменения" aria-pressed="false" hidden></button>
+        <button id="export" class="icon-btn" data-icon="share" title="Сохранить переписку" aria-label="Сохранить переписку"></button>
+        <button id="summary-toggle" class="icon-btn" data-icon="summary" title="Сводка" aria-label="Сводка"></button>
+        <button id="panel-toggle" class="icon-btn" data-icon="right" title="Боковая вкладка" aria-label="Боковая вкладка"></button>
+      </div>
+    </header>
+    <nav id="timeline" aria-label="Перейти к сообщению"></nav>
+    <section class="conversation" id="conversation" aria-label="Переписка">
+      <div id="welcome" class="welcome">
+        <h2>Давайте работать</h2>
+        <div id="model-status" class="welcome-status" aria-live="polite"></div>
+      </div>
+      <div id="messages" class="messages" hidden></div>
+    </section>
+
+    <div id="approval" class="approval" hidden></div>
+
+    <footer id="composer" class="composer">
+      <form id="prompt-form">
+        <textarea id="prompt" rows="2" placeholder="Спросите что угодно…" maxlength="16000" aria-label="Сообщение агенту"></textarea>
+        <div class="composer-bar">
+          <div class="composer-left">
+            <div class="picker-anchor">
+              <button type="button" id="provider-btn" class="icon-btn" data-icon="plus" title="Движок" aria-label="Выбрать движок" aria-haspopup="menu" aria-expanded="false" disabled></button>
+              <div id="provider-popover" class="codex-popover picker-popover" hidden></div>
+            </div>
+            <button id="access" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="access-popover" disabled>Подключение…</button>
+            <div id="access-popover" class="codex-popover" hidden>
+              <div class="access-head">
+                <span id="access-heading">Как подтверждать действия агента?</span>
+                <button type="button" id="access-details">Подробнее</button>
+              </div>
+              <div id="access-options" role="menu" aria-labelledby="access-heading">
+                <button type="button" role="menuitemradio" data-mode="ask">
+                  <span>Запрашивать разрешение</span>
+                  <small>Спрашивать перед изменением файлов, командами и действиями в браузере</small>
+                </button>
+                <button type="button" role="menuitemradio" data-mode="auto">
+                  <span>Подтверждать за меня</span>
+                  <small>Запрашивать подтверждение только для потенциально небезопасных действий</small>
+                </button>
+                <button type="button" role="menuitemradio" data-mode="full">
+                  <span>Полный доступ</span>
+                  <small>Разрешить работу с файлами, терминалом, браузером и экраном этого ПК</small>
+                </button>
+              </div>
+            </div>
+            <span id="turn-status" class="turn-status" role="status"></span>
+          </div>
+
+          <div class="composer-right">
+            <div class="picker-anchor">
+              <button type="button" id="model-effort-btn" class="composer-model-btn" aria-haspopup="menu" aria-expanded="false" disabled>
+                <svg class="model-ring" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8"></circle>
+                </svg>
+                <span id="model-label" class="model-name">Модель</span>
+                <span id="effort-label" class="effort-name" hidden></span>
+              </button>
+
+              <div id="model-popover" class="codex-popover unified-popover" hidden>
+                <div id="effort-view" class="effort-view">
+                  <div class="effort-popover-head">
+                    <strong id="effort-popover-title">Среднее</strong>
+                    <button type="button" id="open-model-list" class="effort-model-switch">
+                      <span id="effort-popover-model">Модель</span>
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m9 18 6-6-6-6"></path>
+                      </svg>
+                    </button>
+                  </div>
+                  <div id="effort-slider" class="effort-slider" role="radiogroup" aria-label="Уровень рассуждения"></div>
+                </div>
+
+                <div id="model-list-view" class="model-list-view" hidden>
+                  <div class="picker-heading">Выбрать модель</div>
+                  <div id="model-list-items"></div>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" id="mic" class="icon-btn" data-icon="mic" aria-label="Голосовой ввод" title="Голосовой ввод недоступен" disabled></button>
+            <button id="cancel" type="button" class="stop-btn" title="Остановить" aria-label="Остановить" hidden>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+              </svg>
+            </button>
+            <button type="submit" id="send" class="send-btn" title="Отправить" aria-label="Отправить" disabled>
+              <span data-icon="wave" id="wave"></span><span data-icon="up" id="arrow" hidden></span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </footer>
+
+    <div id="notice" class="notice" role="status" hidden></div>
+  </main>
+
+  <aside id="panel" hidden>
+    <div class="sash" id="right-sash" role="separator" aria-label="Ширина правой панели" aria-orientation="vertical"></div>
+    <header class="panel-header">
+      <div id="browser-tabs" hidden></div>
+      <div id="tab"><button id="tab-home" data-icon="plus"><span id="tab-name">Новая вкладка</span></button>
+        <button class="icon-btn" id="tab-close" data-icon="close" aria-label="Закрыть вкладку"></button>
+      </div>
+      <strong id="summary-title">Сводка</strong>
+      <div id="panel-actions">
+        <button id="expand-panel" class="icon-btn" data-icon="expand" title="Развернуть вкладку" aria-label="Развернуть вкладку"></button>
+      </div>
+    </header>
+    <section id="panel-body"></section>
+  </aside>
+  </div>
+  <dialog id="info"><header><strong id="info-title"></strong><button class="icon-btn" id="dismiss" data-icon="close" aria-label="Закрыть"></button></header><div id="info-body"></div></dialog>
+  <button id="restore" hidden data-icon="maximize">Развернуть рабочую область</button>
+  <div id="settings-backdrop" class="settings-dialog-backdrop" hidden>
+    <div id="settings-dialog" class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title">
+      <aside class="settings-dialog-sidebar">
+        <div class="settings-dialog-nav-header">Настройки</div>
+        <nav class="settings-dialog-nav-list" aria-label="Разделы настроек">
+          <button type="button" class="settings-nav-item" data-tab="general" aria-selected="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+            </svg>
+            <span>Основные</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-tab="appearance" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <span>Оформление</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-tab="defaults" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M9 9h6v6H9z"></path>
+            </svg>
+            <span>Движок и модель</span>
+          </button>
+          <button type="button" class="settings-nav-item" data-tab="connection" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0"></path><path d="M1.42 9a16 16 0 0 1 21.16 0"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+            </svg>
+            <span>Подключение</span>
+          </button>
+        </nav>
+      </aside>
+
+      <section class="settings-dialog-content">
+        <header class="settings-dialog-panel-header">
+          <div>
+            <h2 id="settings-panel-title">Основные</h2>
+            <p id="settings-panel-subtitle">Поведение оболочки и редактора запросов</p>
+          </div>
+          <button id="close-settings" class="icon-btn" type="button" title="Закрыть (Esc)" aria-label="Закрыть настройки">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12"></path>
+            </svg>
+          </button>
+        </header>
+
+        <div class="settings-panels">
+          <div class="settings-panel" data-panel="general">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Отправка по Enter</div>
+                <div class="setting-desc">Нажмите Enter для отправки, Shift+Enter для переноса строки</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="pref-enter-send" checked>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Автопрокрутка переписки</div>
+                <div class="setting-desc">Плавно прокручивать вниз при поступлении ответа агента</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="pref-auto-scroll" checked>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Компактный вывод инструментов</div>
+                <div class="setting-desc">Показывать вызовы инструментов одной строкой</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="pref-compact-tools">
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="appearance" hidden>
+            <div class="setting-row setting-row-stack">
+              <div class="setting-info">
+                <div class="setting-title">Тема интерфейса</div>
+                <div class="setting-desc">Палитра Codex для светлого и тёмного режима</div>
+              </div>
+              <div class="segmented" role="group" aria-label="Тема интерфейса" id="pref-theme">
+                <button type="button" data-value="system" aria-pressed="true">Системная</button>
+                <button type="button" data-value="light" aria-pressed="false">Светлая</button>
+                <button type="button" data-value="dark" aria-pressed="false">Тёмная</button>
+              </div>
+            </div>
+            <div class="setting-row setting-row-stack">
+              <div class="setting-info">
+                <div class="setting-title">Размер текста</div>
+                <div class="setting-desc">Базовый кегль сообщений и элементов интерфейса</div>
+              </div>
+              <div class="segmented" role="group" aria-label="Размер текста" id="pref-font-size">
+                <button type="button" data-value="compact" aria-pressed="false">Компактный</button>
+                <button type="button" data-value="default" aria-pressed="true">Обычный</button>
+                <button type="button" data-value="large" aria-pressed="false">Крупный</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="defaults" hidden>
+            <div class="setting-row setting-row-stack">
+              <div class="setting-info">
+                <div class="setting-title">Движок по умолчанию</div>
+                <div class="setting-desc">Используется автоматически для новых чатов</div>
+              </div>
+              <div class="segmented" role="group" aria-label="Движок по умолчанию" id="pref-default-provider">
+                <button type="button" data-value="" aria-pressed="true">Автовыбор</button>
+              </div>
+            </div>
+            <div class="setting-row setting-row-stack">
+              <div class="setting-info">
+                <div class="setting-title">Уровень рассуждения по умолчанию</div>
+                <div class="setting-desc">Применяется, если выбранная модель поддерживает режимы</div>
+              </div>
+              <div class="segmented" role="group" aria-label="Уровень рассуждения по умолчанию" id="pref-default-effort">
+                <button type="button" data-value="" aria-pressed="true">Авто</button>
+                <button type="button" data-value="low" aria-pressed="false">Низкое</button>
+                <button type="button" data-value="medium" aria-pressed="false">Среднее</button>
+                <button type="button" data-value="high" aria-pressed="false">Высокое</button>
+                <button type="button" data-value="xhigh" aria-pressed="false">Макс.</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-panel" data-panel="connection" hidden>
+            <div class="setting-row setting-row-stack" id="access-default-row" hidden>
+              <div class="setting-info">
+                <label for="access-default" class="setting-title">Режим для новых чатов</label>
+                <div class="setting-desc">Действует до отключения для чатов, которые вы создаёте сами. У открытых чатов остаются свои настройки.</div>
+              </div>
+              <select id="access-default">
+                <option value="ask">Запрашивать разрешение</option>
+                <option value="auto">Подтверждать за меня</option>
+                <option value="full">Полный доступ</option>
+              </select>
+              <div class="setting-desc">В режиме «Подтверждать за меня» модель отдельно оценивает цель, аргументы и последствия действия. Если риск низкий и действие соответствует задаче, агент продолжит сам. При сомнениях или сбое проверки вы увидите причину запроса. Проверки расходуют лимит модели.</div>
+              <div class="setting-desc">Режим относится к инструментам этого ПК и субагентам чата. Обычное чтение файлов и встроенный веб-поиск Codex доступны без запроса. Создание отдельной сессии агентом всегда требует подтверждения.</div>
+            </div>
+            <div class="setting-row" id="revoke-row" hidden>
+              <div class="setting-info">
+                <div class="setting-title">Полный доступ в этом чате</div>
+                <div class="setting-desc">Разрешение действует до отключения. Можно снова запрашивать подтверждение действий.</div>
+              </div>
+              <button type="button" id="revoke" class="secondary">Вернуть запросы</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Состояние туннеля</div>
+                <div class="setting-desc" id="settings-conn-desc">Ожидаем сервер агентов</div>
+              </div>
+              <span id="settings-conn-badge" class="status-badge">Офлайн</span>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Синхронизация каталога</div>
+                <div class="setting-desc">Перезагрузить список чатов, движков и доступных моделей</div>
+              </div>
+              <button type="button" id="settings-sync" class="secondary">Обновить</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Сбросить настройки оболочки</div>
+                <div class="setting-desc">Вернуть тему, размер текста и параметры редактора к исходным</div>
+              </div>
+              <button type="button" id="settings-reset" class="secondary danger-outline">Сбросить</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</body>
+</html>

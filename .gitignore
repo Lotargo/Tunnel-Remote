@@ -18,3 +18,4 @@ dist/
 *.review-session
 *.mxc-state-*/
 /.tunnel-remote/
+/src/fonts/OpenAISans-*.woff2
