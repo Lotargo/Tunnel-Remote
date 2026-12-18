@@ -1,10 +1,10 @@
 # Tunnel Workspace для Android
 
-Отдельное приложение для разработки на телефоне. Сборка для личного тестирования поддерживает ARM64 и x86-64, минимальная версия Android 10. Устанавливать Termux или входить в аккаунт агента на Android не требуется.
+Отдельное приложение для разработки на телефоне. Предварительная версия поддерживает ARM64 и x86-64, минимальная версия Android 10. Устанавливать Termux или входить в аккаунт агента на Android не требуется.
 
 ## Первый запуск
 
-1. Установите `TunnelWorkspace.apk`. При первом запуске появится проект `hello-android` с примером и тестом.
+1. Установите [Tunnel Workspace 0.2.2](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/TunnelWorkspace-v0.2.2.apk). При первом запуске появится проект `hello-android` с примером и тестом.
 2. Откройте «Файлы» и измените `sum.mjs`, затем запустите `node --test` из «Консоли». Эти действия работают без ПК.
 3. Для нового проекта нажмите «+». Приложение создаёт папку и Git-репозиторий с веткой `main`. Для клонирования существующего репозитория запустите в консоли `git clone https://… ../my-project` с реальным URL, затем перезапустите приложение и выберите `my-project`.
 4. Укажите имя и почту для коммитов командами `git config user.name "Имя"` и `git config user.email "mail@example.org"`. Они действуют в текущем репозитории. Учётные данные Git с ПК не переносятся.
@@ -40,7 +40,7 @@ node android/build.mjs workspace
 
 Результат находится в `.local/android/TunnelWorkspace.apk`. Ключ для обновлений хранится отдельно в каталоге AndroidLab. Храните его вместе с файлом пароля в защищённом месте.
 
-Для нативных программ используются бинарные пакеты [Termux](https://packages.termux.dev/apt/termux-main/) для Android. Версии и SHA-256 зафиксированы в [runtime-lock.json](runtime-lock.json). Исходники и рецепты сборки доступны в [termux-packages](https://github.com/termux/termux-packages). Архивы кешируются в `.local/android/runtime`. Библиотеки и исполняемые файлы устанавливает пакетный менеджер Android. Тексты лицензий из пакетов включены в `assets/licenses`. Перед публичным распространением проверьте лицензии и подготовьте соответствующие исходники, включая Git.
+Для нативных программ используются бинарные пакеты [Termux](https://packages.termux.dev/apt/termux-main/) для Android. Версии и SHA-256 зафиксированы в [runtime-lock.json](runtime-lock.json). Исходники и рецепты сборки доступны в [termux-packages](https://github.com/termux/termux-packages). Архивы кешируются в `.local/android/runtime`. Библиотеки и исполняемые файлы устанавливает пакетный менеджер Android. Тексты лицензий из пакетов включены в `assets/licenses`. В [архиве исходников Android](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/TunnelWorkspace-v0.2.2-sources.zip) собраны исходники Git, libiconv и Zstandard, рецепты сборки Termux и патчи для этой версии.
 
 ## Проверка на отдельном эмуляторе
 

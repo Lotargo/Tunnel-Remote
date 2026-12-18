@@ -26,7 +26,10 @@ npm start -- app
 ```powershell
 node android/build.mjs assistant
 node android/build.mjs lists
+node android/build.mjs workspace
 ```
+
+Для сборки [Tunnel Workspace](../android/workspace/README.md) также понадобятся Python и curl.exe.
 
 Подробности по окружению Android SDK - в [android/assistant/README.md](../android/assistant/README.md#сборка-и-проверка).
 

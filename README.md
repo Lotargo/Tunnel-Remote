@@ -16,11 +16,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.26.0/tunnel-remote-v0.26.0-win-x64.zip"><strong>Скачать Windows x64 (0.26.0)</strong></a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/tunnel-remote-v0.27.0-win-x64.zip"><strong>Скачать Windows x64 (0.27.0)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.26.0/TunnelAssistant-v0.9.0.apk"><strong>Tunnel Assistant для Android (0.9.0)</strong></a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/TunnelWorkspace-v0.2.2.apk"><strong>Tunnel Workspace для Android (0.2.2)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/tag/v0.26.0">SHA-256 и все файлы</a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/tag/v0.27.0">SHA-256 и все файлы</a>
 </p>
 
 <p align="center">
@@ -40,15 +40,15 @@
 
 ### Подключить два ПК
 
-1. Распакуйте [архив для Windows x64](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.26.0/tunnel-remote-v0.26.0-win-x64.zip) целиком на обоих ПК и запустите `Tunnel Remote.exe`. Оставьте `tunnel-remote.exe` и папку `runtime` рядом с приложением.
+1. Распакуйте [архив для Windows x64](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/tunnel-remote-v0.27.0-win-x64.zip) целиком на обоих ПК и запустите `Tunnel Remote.exe`. Оставьте `tunnel-remote.exe` и папку `runtime` рядом с приложением.
 2. На удалённом ПК откройте **Хост**, выберите вид доступа и нажмите **Создать приглашение**.
 3. На своём ПК откройте **Клиент**, введите шестизначный код или строку `TR2` и нажмите **Подключиться**. Сверьте код подтверждения на обоих экранах.
 4. После подтверждения нажмите **Удалённый экран** для управления рабочим столом или **Копировать MCP** для подключения агента.
 
 ### Выбрать приложение для Android
 
-- **[Tunnel Assistant](android/assistant/README.md)** входит в релиз. Продолжайте с телефона чат, начатый на ПК, и обменивайтесь файлами. Команды проекта выполняются на ПК. Для действий на телефоне агент использует `android_request`.
-- **[Tunnel Workspace](android/workspace/README.md)** доступен как экспериментальная сборка. Пишите код, запускайте тесты и делайте коммиты на самом телефоне. Агент подключается через туннель и использует авторизацию на ПК.
+- **[Tunnel Assistant](android/assistant/README.md)** · [Скачать APK 0.9.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/TunnelAssistant-v0.9.0.apk). Продолжайте с телефона чат, начатый на ПК, и обменивайтесь файлами. Команды проекта выполняются на ПК. Для действий на телефоне агент использует `android_request`.
+- **[Tunnel Workspace](android/workspace/README.md)** · [Скачать APK 0.2.2](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.27.0/TunnelWorkspace-v0.2.2.apk). Предварительная версия для Android 10 и новее (ARM64 и x86-64). Пишите код, запускайте тесты и делайте коммиты на самом телефоне. Агент подключается через туннель и использует авторизацию на ПК.
 
 ## Возможности
 
@@ -57,7 +57,7 @@
 - **Соединение.** Приложение сначала пробует установить прямое соединение WebRTC между ПК. Если оно недоступно, трафик идёт через OpenTunnel. Можно работать в локальной сети или запустить свой сервер согласования.
 - **Фоновый агент через MCP.** Команда `tunnel-remote.exe paired` подключает агента к подтверждённому сеансу. В зависимости от профиля ему доступны терминал, файлы, снимки экрана, ввод и буфер обмена.
 
-### В разработке
+### Рабочая область с ИИ-агентами
 
 В [рабочей области](docs/agent-workspace-shell.md) для каждого чата можно выбрать **Codex, OpenCode или Antigravity**. На ПК с проектом рядом с перепиской открываются браузер и Git. Здесь можно проверить страницу, сравнить версии файлов, собрать коммит и отправить его в удалённый репозиторий.
 

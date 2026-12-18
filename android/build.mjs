@@ -34,11 +34,26 @@ try {
   if (target === "workspace") {
     const engine = join(build, "assets/engine");
     mkdirSync(join(engine, "fonts"), { recursive: true });
-    buildSync({ entryPoints: [join(src, "engine.mjs")], bundle: true, platform: "node", format: "esm",
+    const root = join(src, "../..");
+    const { metafile } = buildSync({ entryPoints: [join(src, "engine.mjs")], bundle: true, platform: "node", format: "esm",
+      absWorkingDir: root, metafile: true,
       target: "node24", outfile: join(engine, "cli.mjs"),
       // Imported desktop helpers must never start their standalone servers here.
       define: { "import.meta.main": "false" },
       banner: { js: "import { createRequire as trRequire } from 'node:module'; const require = trRequire(import.meta.url);" } });
+    const notices = join(build, "assets/licenses");
+    mkdirSync(notices, { recursive: true });
+    copyFileSync(join(root, "LICENSE"), join(notices, "Tunnel-Remote.txt"));
+    copyFileSync(join(src, "opentunnel-license.txt"), join(notices, "opentunnel.txt"));
+    const dependencies = new Set(Object.keys(metafile.inputs)
+      .map(path => path.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1]).filter(Boolean));
+    for (const name of dependencies) {
+      if (name === "@opentunnel/client" || name === "@opentunnel/protocol") continue;
+      const dir = join(root, "node_modules", name);
+      const files = readdirSync(dir).filter(file => /^(license|third_party_notices)(\.md|\.txt)?$/i.test(file));
+      if (!files.length) throw new Error("Missing license for " + name);
+      for (const file of files) copyFileSync(join(dir, file), join(notices, name.replace("/", "-") + "-" + file + ".txt"));
+    }
     buildSync({ entryPoints: [join(src,"mobile.mjs")], bundle: true, platform: "browser", format: "esm",
       external: ["./workspace-shell.js"], target: "chrome100", outfile: join(engine,"agent-workspace-ui.js") });
     for (const name of ["agent-workspace.html", "agent-workspace-ui.css",
