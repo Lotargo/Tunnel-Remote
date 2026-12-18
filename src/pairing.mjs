@@ -117,11 +117,16 @@ async function prepare(options, session) {
   if (options.workspace) session.workspaceDisplay = {
     access: session.full ? "Полный доступ" : options.folder ? "Только чтение" : "По профилю",
     project: options.folder ? basename(options.folder) : session.full ? "Этот компьютер" : basename(config.profilePath),
+    ...(process.platform === "android" && session.full && { project: basename(process.cwd()), projectPath: process.cwd() }),
   };
   session.file = config.profilePath;
   session.hash = createHash("sha256").update(JSON.stringify(config)).digest("hex");
-  if (options.workspace) session.workspaceScope = createHash("sha256").update(options.full ? "full" :
-    options.folder ? "folder:" + join(options.folder).toLowerCase() : "profile:" + config.profilePath.toLowerCase()).digest("hex");
+  if (options.workspace) {
+    const key = process.platform === "android"
+      ? (options.full ? "android-full:" + process.cwd() : "android-read:" + (options.folder || config.profilePath))
+      : options.full ? "full" : options.folder ? "folder:" + join(options.folder).toLowerCase() : "profile:" + config.profilePath.toLowerCase();
+    session.workspaceScope = createHash("sha256").update(key).digest("hex");
+  }
   if (session.full) return "Полный доступ к ПК";
   return options.folder ? "Чтение файлов" : Object.keys(config)
     .filter(k => ["files", "window", "browser", "computer", "opencode", "vm"].includes(k)).join(", ");
@@ -298,7 +303,7 @@ export class PairSession {
     }
     // Only the local host can create this session's private IPC channel.
     const stdio = ["pipe", "pipe", "pipe"];
-    const browserPanel = this.workspaceMode && this.full;
+    const browserPanel = this.workspaceMode && this.full && process.platform !== "android";
     if (this.notebookAgent || browserPanel) stdio.push("ipc");
     // Fixed MCP entry point, no shell, SSH forwarding or command supplied by the peer.
     const child = this.child = spawn(process.execPath, [...cli, "mcp", "--config", this.file, "--pair-hash", this.hash],
@@ -326,7 +331,7 @@ export class PairSession {
         const channel = this.workspaceChannel(message => this.workspaceUi?.receive(message));
         channel.stdout.pipe(child.stdin); child.stdout.pipe(channel.stdin);
         this.workspaceUi = new WorkspaceUi({ channel, signal: this.controller.signal, display: this.workspaceDisplay,
-          full: this.full, browser: browserPanel ? child : undefined });
+          full: this.full, browser: browserPanel ? child : undefined, localControls: this.localControls });
         try {
           const url = await this.workspaceUi.start();
           const hello = await workspaceHello(this.workspaceBinding, this.workspaceScope);

@@ -20,7 +20,8 @@ const assets = {
 const request = z.strictObject({ type: z.literal("request"), id: z.uuid(), command: z.unknown() });
 
 export class WorkspaceUi {
-  constructor({ channel, signal, display, full = false, browser }) {
+  constructor({ channel, signal, display, full = false, browser, localControls }) {
+    this.localControls = localControls;
     Object.assign(this, { channel, signal, display, full });
     this.token = randomBytes(32).toString("base64url");
     this.pending = new Map();
@@ -54,7 +55,7 @@ export class WorkspaceUi {
       if (!file) return res.writeHead(404).end();
       res.writeHead(200, {
         "Content-Type": file.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src ws://${this.host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+        "Content-Security-Policy": `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src blob:; connect-src ws://${this.host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
       }).end(file.body);
     });
     http.on("upgrade", (req, socket, head) => {
@@ -83,6 +84,15 @@ export class WorkspaceUi {
       try { parsed = request.parse(JSON.parse(bytes.toString())); } catch { return socket.close(1008); }
       if (this.pending.has(parsed.id)) return socket.close(1008);
       if (!this.ready || this.signal.aborted) return socket.send(JSON.stringify({ type: "response", id: parsed.id, error: "DEVICE_OFFLINE" }));
+      if (parsed.command?.action === "mobile") {
+        const reply = payload => {
+          if (socket.readyState === 1) socket.send(JSON.stringify({ type: "response", id: parsed.id, ...payload }));
+        };
+        if (!this.localControls) return reply({ error: "Недоступно" });
+        void Promise.resolve().then(() => this.localControls(parsed.command, signal))
+          .then(result => reply({ result }), () => reply({ error: "Не удалось выполнить действие на телефоне." }));
+        return;
+      }
       // These controls only go to the local child. The remote MCP stream
       // cannot invoke panel input or subscribe to its live frames.
       if (parsed.command?.action === "browser") {

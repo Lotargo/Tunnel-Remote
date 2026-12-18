@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Codex · Tunnel Remote</title>
+  <title>Рабочая область · Tunnel Remote</title>
   <link rel="stylesheet" href="/workspace.css">
   <script type="module" src="/workspace.js"></script>
 </head>
@@ -25,7 +25,7 @@
   <div id="desktop">
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
-      <button class="sidebar-workspace" id="workspace-name" data-icon="down"><span id="provider-label">Codex</span></button>
+      <button class="sidebar-workspace" id="workspace-name" data-icon="down"><span id="provider-label">Агент</span></button>
       <button id="sidebar-options" class="icon-btn" data-icon="filter" title="Параметры боковой панели" aria-label="Параметры боковой панели"></button>
       <button id="search" class="icon-btn" data-icon="search" title="Поиск чатов (Ctrl+K)" aria-label="Поиск чатов"></button>
     </div>
@@ -106,7 +106,7 @@
               <div id="access-options" role="menu" aria-labelledby="access-heading">
                 <button type="button" role="menuitemradio" data-mode="ask">
                   <span>Запрашивать разрешение</span>
-                  <small>Спрашивать перед изменением файлов, командами и действиями в браузере</small>
+                  <small>Спрашивать перед изменением файлов, выполнением команд и действиями в браузере</small>
                 </button>
                 <button type="button" role="menuitemradio" data-mode="auto">
                   <span>Подтверждать за меня</span>
@@ -114,7 +114,7 @@
                 </button>
                 <button type="button" role="menuitemradio" data-mode="full">
                   <span>Полный доступ</span>
-                  <small>Разрешить работу с файлами, терминалом, браузером и экраном этого ПК</small>
+                  <small>Разрешить все доступные на устройстве инструменты без дополнительных запросов</small>
                 </button>
               </div>
             </div>
@@ -269,7 +269,7 @@
             <div class="setting-row setting-row-stack">
               <div class="setting-info">
                 <div class="setting-title">Тема интерфейса</div>
-                <div class="setting-desc">Палитра Codex для светлого и тёмного режима</div>
+                <div class="setting-desc">Светлая или тёмная палитра интерфейса</div>
               </div>
               <div class="segmented" role="group" aria-label="Тема интерфейса" id="pref-theme">
                 <button type="button" data-value="system" aria-pressed="true">Системная</button>
@@ -327,7 +327,7 @@
                 <option value="full">Полный доступ</option>
               </select>
               <div class="setting-desc">В режиме «Подтверждать за меня» модель отдельно оценивает цель, аргументы и последствия действия. Если риск низкий и действие соответствует задаче, агент продолжит сам. При сомнениях или сбое проверки вы увидите причину запроса. Проверки расходуют лимит модели.</div>
-              <div class="setting-desc">Режим относится к инструментам этого ПК и субагентам чата. Обычное чтение файлов и встроенный веб-поиск Codex доступны без запроса. Создание отдельной сессии агентом всегда требует подтверждения.</div>
+              <div class="setting-desc">Режим относится к инструментам этого устройства и субагентам чата. Обычное чтение файлов и встроенный веб-поиск Codex доступны без запроса. Создание отдельной сессии агентом всегда требует подтверждения.</div>
             </div>
             <div class="setting-row" id="revoke-row" hidden>
               <div class="setting-info">

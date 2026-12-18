@@ -4,12 +4,12 @@ const $ = id => document.getElementById(id);
 const token = location.hash.slice(1);
 const socket = new WebSocket(`ws://${location.host}/ws/${token}`);
 const pending = new Map(), chats = new Map(), streams = new Map();
-const errors = { DEVICE_OFFLINE: "Туннель отключён", PROVIDER_UNAVAILABLE: "Движок недоступен на сервере", MODEL_UNAVAILABLE: "Модель недоступна", CHAT_UNAVAILABLE: "Чат недоступен", BUSY: "Дождитесь завершения активной задачи", CANCELLED: "Задача остановлена", WORKSPACE_FAILED: "Не удалось выполнить запрос" };
+const errors = { TOOL_DENIED: "Действие недоступно при текущих разрешениях", DEVICE_OFFLINE: "Туннель отключён", PROVIDER_UNAVAILABLE: "Движок недоступен на сервере", MODEL_UNAVAILABLE: "Модель недоступна", CHAT_UNAVAILABLE: "Чат недоступен", BUSY: "Дождитесь завершения активной задачи", CANCELLED: "Задача остановлена", WORKSPACE_FAILED: "Не удалось выполнить запрос" };
 const PREFS_KEY = "tunnelRemote.workspacePrefs.v1";
 const defaultPrefs = { theme: "dark", fontSize: "default", enterToSend: true, autoScroll: true, compactTools: false, defaultProvider: "", defaultEffort: "" };
 const tabMeta = {
   general: ["Основные", "Поведение оболочки и редактора запросов"],
-  appearance: ["Оформление", "Тема и типографика интерфейса в стиле Codex"],
+  appearance: ["Оформление", "Тема и размер текста"],
   defaults: ["Движок и модель", "Параметры по умолчанию для новых чатов"],
   connection: ["Подключение", "Состояние туннеля и синхронизация каталога"],
 };
@@ -22,9 +22,10 @@ let providerOptions = [], modelOptions = [];
 let selectedProvider = "", selectedModel = "", selectedEffort = "";
 let noticeTimer;
 let prefs = loadPrefs();
+let mobile;
 
 const shell = createShell({
-  state: () => ({ chats, active, busy: busy.has(active) ? active : undefined, online }),
+  state: () => ({ chats, active, busy: busy.has(active) ? active : undefined, online, providers: providerOptions }),
   select: selectChat, newChat: showNew, settings: openSettings, close: closePopovers,
   refresh: () => void Promise.all([refresh(), providers()]).catch(notice),
   request, message, notice,
@@ -124,7 +125,7 @@ function positionPicker(id = "model-popover") {
 
 function updateSendState() {
   const canStart = active ? true : !!selectedModel;
-  const empty = !$("prompt").value.trim();
+  const empty = !$("prompt").value.trim() && !mobile?.hasFiles();
   $("send").disabled = !online || creating || busy.has(active) || !canStart || empty;
   $("send").hidden = busy.has(active);
   $("wave").hidden = !empty;
@@ -133,8 +134,9 @@ function updateSendState() {
 
 function updateComposerControls() {
   const chat = active ? chats.get(active) : null;
+  const providerId = chat?.provider ?? selectedProvider;
+  $("provider-label").textContent = providerOptions.find(p => p.id === providerId)?.name || "Агент";
   if (chat) {
-    $("provider-label").textContent = chat.provider === "codex" ? "Codex" : "OpenCode";
     const foundModel = modelOptions.find(m => m.id === chat.model);
     $("model-label").textContent = foundModel?.name || chat.model;
     if (chat.effort) {
@@ -146,8 +148,6 @@ function updateComposerControls() {
     $("provider-btn").disabled = true;
     $("model-effort-btn").disabled = true;
   } else {
-    const prov = providerOptions.find(p => p.id === selectedProvider);
-    $("provider-label").textContent = prov?.name || "Codex";
     const mod = modelOptions.find(m => m.id === selectedModel);
     $("model-label").textContent = mod?.name || (online ? "Модель" : "Офлайн");
     if (mod?.efforts?.length && selectedEffort) {
@@ -159,10 +159,12 @@ function updateComposerControls() {
     $("provider-btn").disabled = !online;
     $("model-effort-btn").disabled = !online || !modelOptions.length;
   }
+  mobile?.sync();
 }
 
 function setOnline(value, display, git, browser) {
   online = value;
+  mobile?.connection(display, value);
   if (display?.access) profile = display.access;
   if (!online) {
     defaultMode = "ask"; draftMode = undefined; modeAvailable = false;
@@ -185,7 +187,7 @@ function setOnline(value, display, git, browser) {
   updateSendState();
 }
 
-function drawChats() { shell.drawChats(); }
+function drawChats() { shell.drawChats(); mobile?.sync(); }
 
 async function refresh() {
   const result = await request({ action: "list" });
@@ -476,7 +478,7 @@ function message(role, text, seq) {
   const row = document.createElement("article"); row.className = "message " + role;
   if (seq) row.dataset.seq = seq;
   const label = document.createElement("div"); label.className = "role";
-  label.textContent = role === "user" ? "Вы" : role === "assistant" ? "Codex" : role === "system" ? "Состояние" : "Туннель";
+  label.textContent = role === "user" ? "Вы" : role === "assistant" ? "Агент" : role === "system" ? "Состояние" : "Туннель";
   const body = document.createElement("div"); body.className = "body";
   if (role === "assistant") {
     renderAssistant(body, text);
@@ -494,6 +496,7 @@ function message(role, text, seq) {
     return row;
   }
   body.textContent = role === "system" ? (errors[text] || text) : text;
+  if (role === "user") mobile?.renderPhotos(body, text);
   row.append(label, body);
   return row;
 }
@@ -648,9 +651,9 @@ function approval() {
   const event = approvals.values().next().value;
   if (!event) { $("approval").hidden = true; return; }
   const panel = $("approval"); panel.replaceChildren(); panel.hidden = false; panel.dataset.approval = event.approval;
-  const title = document.createElement("strong"); title.textContent = "Подтвердите действие на этом ПК" + (event.title ? " · " + event.title : "");
+  const title = document.createElement("strong"); title.textContent = "Подтвердите действие на устройстве" + (event.title ? " · " + event.title : "");
   if (event.type === "question") {
-    title.textContent = "Вопрос Codex · " + event.title;
+    title.textContent = "Вопрос агента" + (event.title ? " · " + event.title : "");
     panel.append(title);
     const inputs = event.questions.map((q, index) => {
       const label = document.createElement("label"), input = document.createElement("input");
@@ -727,7 +730,8 @@ function event(e) {
     const status = { reviewing: "оценивается риск", waiting: "ожидает подтверждения", running: "выполняется", done: "выполнено" };
     const text = e.tool + " · " + (status[e.status] || "отклонено");
     const old = e.operation && $("messages").querySelector(`[data-operation="${e.operation}"]`);
-    if (old) old.querySelector(".body").textContent = text;
+    if (mobile) mobile.tool(old, e, text);
+    else if (old) old.querySelector(".body").textContent = text;
     else { const row = message("tool", text); if (e.operation) row.dataset.operation = e.operation; $("messages").append(row); }
     scrollBottom();
   }
@@ -834,8 +838,10 @@ $("prompt").addEventListener("input", () => { resizePrompt(); updateSendState();
 
 $("prompt-form").onsubmit = async e => {
   e.preventDefault();
-  const text = $("prompt").value.trim();
+  const text = mobile ? mobile.prompt($("prompt").value.trim()) : $("prompt").value.trim();
+  if (text.length > 16000) return notice("Сократите сообщение или уберите часть вложений.");
   if (!text || !online || busy.has(active) || creating) return;
+  const sent = mobile?.captureDraft();
   let id = active;
   if (!id) {
     if (!selectedModel) return;
@@ -858,7 +864,8 @@ $("prompt-form").onsubmit = async e => {
     }
   }
   busy.add(id);
-  $("prompt").value = "";
+  if (sent) sent();
+  else $("prompt").value = "";
   resizePrompt();
   updateBusy();
   try { await request({ action: "prompt", chat: id, text }); }
@@ -876,3 +883,12 @@ $("cancel").onclick = () => { if (busy.has(active)) void request({ action: "canc
 applyPrefs();
 shell.start();
 setOnline(false);
+
+// Installed by the Android entry point only, after the shared shell is ready.
+export function installMobile(create) {
+  mobile = create({
+    state: () => ({ chats, active, online, busy: busy.has(active) }),
+    shell, request, notice, selectChat, showNew, openSettings, closeSettings, closePopovers, resizePrompt, updateSendState,
+  });
+  mobile.sync();
+}

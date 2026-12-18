@@ -64,7 +64,7 @@ export function createGitPanel({ request, icon, changed }) {
   banner.setAttribute("role", "status");
   const view = el("div", "git-view");
   root.append(banner, view);
-  let available = false, data, remote, path = "", draft = "", page = "changes";
+  let available = false, project, data, remote, path = "", draft = "", page = "changes";
   let busy = false, dirty = false, history = [], preview, expanded, timer;
   const totals = (stagedOnly = false) => {
     let plus = 0, minus = 0;
@@ -154,10 +154,10 @@ export function createGitPanel({ request, icon, changed }) {
     const mark = el("div", "git-mark"); mark.append(icon("branch"));
     box.append(mark, el("h2", "", "Изменения Git"));
     if (!available) {
-      box.append(el("p", "git-muted", "Для работы с Git подключите рабочую область с полным доступом к ПК с проектом."));
+      box.append(el("p", "git-muted", "Для работы с Git подключите рабочую область с доступом к файлам и командам."));
       view.append(box); return;
     }
-    box.append(el("p", "git-muted", "Откройте локальный репозиторий на этом ПК. Выбор действует во всех чатах этой вкладки."));
+    box.append(el("p", "git-muted", "Откройте локальный репозиторий. Выбор действует во всех чатах этой вкладки."));
     const input = el("input", "git-path");
     input.placeholder = "Путь к папке репозитория";
     input.setAttribute("aria-label", input.placeholder);
@@ -173,6 +173,7 @@ export function createGitPanel({ request, icon, changed }) {
       if (result.path) { path = input.value = result.path; await load(true); }
     }), "folder");
     const controls = row(browse, button("Открыть", open, null, "primary"));
+    if (project) browse.remove();
     if (data) controls.prepend(button("Назад", () => { page = "changes"; render(); }));
     box.append(input, controls);
     view.append(box);
@@ -340,9 +341,18 @@ export function createGitPanel({ request, icon, changed }) {
   return {
     mount(container) {
       container.replaceChildren(root);
-      if (!busy) { render(); if (data && page === "changes") refresh(); }
+      if (busy) return;
+      render();
+      if (data && page === "changes") refresh();
+      else if (available && !data && project && project === path) void task("Открытие репозитория…", () => load(true));
     },
-    enable(value) { available = value; if (root.isConnected && !busy) render(); },
+    enable(value, projectPath) {
+      available = value;
+      // The initial status carries the path. Later readiness updates omit it.
+      if (projectPath) project = projectPath;
+      if (!path && projectPath) path = projectPath;
+      if (root.isConnected && !busy) render();
+    },
     schedule,
     summary() { return data ? { name: data.name, branch: data.branch, count: data.files.length, stats: counters(totals()) } : null; },
   };

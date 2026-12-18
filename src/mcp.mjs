@@ -127,11 +127,13 @@ export async function runMcp(file, pairHash) {
   if (access === "full") {
     const { registerFullAccess } = await import("./full-access.mjs");
     if (pairHash && process.env.TR_WORKSPACE_CLIENT === "1") {
-      const { registerWorkspaceBrowser } = await import("./agent-workspace-browser.mjs");
       const { registerWorkspaceExtensions } = await import("./agent-workspace-extensions.mjs");
       stopExtensions = await registerWorkspaceExtensions(tool);
       if (stopped) return stopExtensions?.();
-      stopBrowser = registerWorkspaceBrowser(tool, process.connected ? { headless: true, panel: process } : {});
+      if (process.platform !== "android") {
+        const { registerWorkspaceBrowser } = await import("./agent-workspace-browser.mjs");
+        stopBrowser = registerWorkspaceBrowser(tool, process.connected ? { headless: true, panel: process } : {});
+      }
     }
     full = await registerFullAccess(tool);
     if (stopped) return full.close();

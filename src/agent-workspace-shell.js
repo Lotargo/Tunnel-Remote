@@ -283,7 +283,7 @@ export function createShell({ state, select, newChat, settings, close, refresh, 
     ["Настроить боковую панель", [["Скрыть панель", () => showSidebar(false)], ["Оформление", () => settings("appearance")]], "", "left"],
     ["Сортировать по", [["Обновлению","updated"],["Созданию","created"],["Названию","title"]].map(([label,id]) =>
       [label, () => { sort = id; drawChats(); }, "", "", sort === id]), "", "settings"],
-    ["Фильтровать по", [["Все чаты",""],["Codex","codex"],["OpenCode","opencode"]].map(([label,id]) =>
+    ["Фильтровать по", [["Все чаты",""],...state().providers.map(p => [p.name,p.id])].map(([label,id]) =>
       [label, () => { filter = id; drawChats(); }, "", "", filter === id]), "", "filter"],
     ["Показать разделы", [
       ["Закреплённые", () => { showPins = !showPins; drawChats(); }, "", "pin", showPins],
@@ -432,7 +432,7 @@ export function createShell({ state, select, newChat, settings, close, refresh, 
     } else projectRow.title = "Открыть изменения Git";
     group("Изменения", [projectRow]);
     const chat = chats.get(active);
-    const name = chat ? (chat.provider === "opencode" ? "OpenCode" : "Codex") : $("provider-label").textContent;
+    const name = chat ? state().providers.find(p => p.id === chat.provider)?.name || "Агент" : $("provider-label").textContent;
     const agent = button("model", name, () => {
       if (!rows.length) return settings("defaults");
       showLog = !showLog;
@@ -688,7 +688,7 @@ export function createShell({ state, select, newChat, settings, close, refresh, 
     ["Статус системы", () => settings("connection")], ["Настройки", () => settings()], null,
     ["Сводка операций", () => showPanel("summary")], ["Журнал команд", () => showPanel("terminal")], null,
     ["Обновить каталог моделей", state().online && refresh],
-    ["О программе Tunnel Remote", () => info("Tunnel Remote", "Рабочая область для Codex и OpenCode через защищённое сопряжение ПК.")],
+    ["О программе Tunnel Remote", () => info("Tunnel Remote", "Рабочая область для ИИ-агентов с защищённым подключением между устройствами.")],
   ]);
   const keys = {
     KeyN: newChat, KeyK: search, Slash: hotkeys, Backquote: () => showPanel("terminal"),
@@ -724,13 +724,13 @@ export function createShell({ state, select, newChat, settings, close, refresh, 
     $("browser-toggle").disabled = !online;
     if (!online && mode === "browser") showPanel("");
     if (enabled !== undefined) gitEnabled = enabled;
-    git.enable(online && gitEnabled);
+    git.enable(online && gitEnabled, display?.projectPath);
     $("git-toggle").hidden = !gitEnabled;
     $("git-toggle").disabled = !online;
     if (display?.project) project = display.project;
     $("connection").classList.toggle("online",online);
     drawChats();
   }
-  return { dismiss, drawChats, navigate, actions, record, connection, appendLinks, browserEvent: browser.receive,
+  return { dismiss, drawChats, navigate, actions, record, connection, appendLinks, icon, showPanel, browserEvent: browser.receive,
     start: () => showSidebar(!compact.matches) };
 }

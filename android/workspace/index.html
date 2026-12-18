@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+<title>Tunnel Workspace</title>
+<link rel="stylesheet" href="home.css"><script defer src="home.js"></script>
+</head><body>
+<header><svg viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m10 0h6"/></svg>Tunnel Workspace<span id="status">Запуск…</span></header>
+<main id="home" hidden>
+<h1>Проект на Android</h1>
+<div class="row"><label class="picker"><svg viewBox="0 0 24 24"><path d="M2 7V5a1 1 0 0 1 1-1h6l2 3h10v13H2V7h9"/></svg><select id="projects" aria-label="Проект"></select></label>
+<button id="new" aria-label="Новый проект">+</button></div>
+<form id="create" hidden><input id="name" maxlength="63" placeholder="Название проекта" required><button>Создать</button></form>
+<p id="versions"></p>
+<div class="row"><button id="browse"><svg viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4"/></svg>Файлы</button>
+<button id="terminal"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>Консоль</button></div>
+<hr>
+<h2>Подключение к ПК</h2>
+<p>Агент использует ваш вход на ПК. Файлы, команды и Git остаются на телефоне.</p>
+<div class="options">
+<label><input name="access" type="radio" checked>Только чтение<small>Просмотр файлов выбранного проекта</small></label>
+<label><input name="access" id="full" type="radio">Файлы и команды<small>Доступ ко всем проектам и данным приложения</small></label>
+</div>
+<button class="primary" id="connect">Создать приглашение</button>
+</main>
+<main id="files" hidden>
+<button id="up">‹　Назад</button>
+<h2 id="dir"></h2>
+<form id="add"><input id="filename" placeholder="Новый файл" maxlength="160" required autocapitalize="off"><button>Создать</button></form>
+<div id="entries"></div>
+</main>
+<main id="editor" hidden>
+<div class="row"><button id="leave">‹　Файлы</button><button id="save" class="primary">Сохранить</button></div>
+<h2 id="path"></h2>
+<div id="unsaved" hidden><p>Есть несохранённые изменения.</p><button id="discard">Выйти без сохранения</button></div>
+<textarea id="source" aria-label="Содержимое файла" maxlength="131072" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" wrap="off"></textarea>
+</main>
+<main id="pair" hidden>
+<h1 id="title"></h1><p id="help"></p>
+<div id="code" hidden></div>
+<button id="copy" hidden>Скопировать приглашение</button>
+<button class="primary" id="confirm" hidden>Коды совпадают</button>
+<button id="cancel">Отмена</button>
+</main>
+<main id="console" hidden>
+<button id="back">‹　К проекту</button>
+<h2 id="current"></h2>
+<div class="row"><button id="test">node --test</button><button id="git">git status</button></div>
+<pre id="result">Команды выполняются в папке проекта. Каждый запуск открывает новый процесс sh.</pre>
+<form id="run"><input id="command" placeholder="Команда" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="primary" aria-label="Выполнить">↵</button></form>
+</main>
+<p id="message" role="status"></p>
+</body></html>
