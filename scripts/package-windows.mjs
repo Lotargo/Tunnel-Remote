@@ -104,7 +104,10 @@ try {
   const documents = ["README.md", "mcp.agent.example.json", "mcp.mxc.example.json", "mcp.workstation.example.json",
     "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm", "docs/agent-workspace-shell.md",
     "docs/agent-workspace-architecture.md", "docs/agent-workspace-lab.md"];
-  documents.push("android/assistant/README.md", "android/lab/README.md", "android/lists/ListsActivity.java",
+  documents.push("LICENSE", "docs/remote-desktop.md", "docs/mcp.md", "docs/file-manager.md",
+    "docs/ssh-and-self-hosted.md", "docs/building.md",
+    "android/workspace/README.md", "android/workspace/runtime-lock.json",
+    "android/assistant/README.md", "android/lab/README.md", "android/lists/ListsActivity.java",
     "docs/assets/tunnel-remote.svg", "docs/assets/windows-sessions.png", "docs/assets/windows-host.png",
     "docs/assets/windows-client.png", "docs/assets/windows-connected.png", "docs/assets/windows-notebook.png", "docs/assets/windows-relay.png",
     "docs/assets/windows-agent-grant.png", "docs/assets/windows-agent-access.png",
@@ -112,7 +115,12 @@ try {
     "docs/assets/android-home.png", "docs/assets/android-internet.png", "docs/assets/android-chat.png",
     "docs/assets/windows-tray.png", "docs/assets/windows-files.png", "docs/assets/windows-manager.png", "docs/assets/windows-manager-access.png",
     "docs/assets/windows-manager-light.png", "docs/assets/android-manager.png",
-    "docs/assets/windows-phone-internet.png");
+    "docs/assets/windows-phone-internet.png",
+    "docs/assets/workspace-overview.png", "docs/assets/workspace-providers.png", "docs/assets/workspace-model.png",
+    "docs/assets/workspace-access.png", "docs/assets/workspace-approval.png",
+    "docs/assets/workspace-browser.png", "docs/assets/workspace-history.png",
+    "docs/assets/android-workspace.png", "docs/assets/android-files.png", "docs/assets/android-editor.png",
+    "docs/assets/android-approval.png", "docs/assets/android-result.png", "docs/assets/android-tests.png");
   for (const name of documents) {
     await mkdir(dirname(join(stage, name)), { recursive: true });
     await copyFile(join(root, name), join(stage, name));
