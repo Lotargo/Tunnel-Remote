@@ -49,3 +49,14 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 monospace;color:#c
 #run button{font-size:20px}
 @media(min-height:760px){h1{margin-top:44px}hr{margin:30px 0}.options{margin:26px 0}}
 .options{border:1px solid #ffffff20}.options label:last-child:has(:checked){color:#ffa36d}.options label:last-child:has(:checked) small{color:inherit}#connect{font-size:16px}#new{border:1px solid #ffffff20}.picker{border:1px solid #ffffff20}
+#devices{margin-top:10px}
+#book details,#contacts section{border-top:1px solid var(--line);padding:16px 0}
+#book summary{font-size:16px;font-weight:600}
+#book form{display:grid;grid-template-columns:1fr;margin:12px 0}
+#book label,#rememberLabel{line-height:1.55;padding:8px 0}
+#book input[type=checkbox],#remember{min-height:0;accent-color:var(--mint);width:18px;height:18px;vertical-align:middle}
+#book button{margin:6px 0}
+#bookInfo,#tempCode{color:var(--mint)}
+#contacts,#deviceLog{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5;margin:16px 0;color:#bdc0c6}
+#contacts strong{color:white;font-size:17px}
+#deviceLog{font-size:13px}

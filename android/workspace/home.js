@@ -7,6 +7,11 @@ function show(id) {
 }
 function goBack() {
   if (!$("pair").hidden) send("stop");
+  else if (!$("book").hidden) {
+    deviceCommand("visible",{visible:false});
+    for (const id of ["peerPassword","ownPassword"]) $(id).value="";
+    show("home");
+  }
   else if (!$("editor").hidden) {
     if ($("source").value !== original) { $("unsaved").hidden = false; scrollTo(0, 0); }
     else list(directory);
@@ -29,7 +34,7 @@ $("projects").onchange = e => send("open", { name: e.target.value });
 $("terminal").onclick = () => show("console");
 $("back").onclick = goBack;
 $("connect").onclick = () => send("host", { full: $("full").checked });
-$("confirm").onclick = () => { $("confirm").disabled = true; send("confirm"); };
+$("confirm").onclick = () => { $("confirm").disabled = true; send("confirm",{remember:$("remember").checked}); };
 $("cancel").onclick = () => send("stop");
 
 let directory, version, original, newline;
@@ -69,6 +74,7 @@ $("git").onclick = () => execute("git status --short --branch");
 
 function receive(event) {
   const { state, invite, shortCode, code } = event;
+  if (state==="devices") return renderBook(event.book);
   if (state === "files") {
     show("files");
     directory = event.path;
@@ -104,6 +110,7 @@ function receive(event) {
     return;
   }
   if (state === "ready") {
+    deviceCommand("open");
     $("projects").replaceChildren(...event.projects.map(name => new Option(name, name)));
     $("projects").value = $("current").textContent = event.name;
     $("versions").textContent = "Node.js " + event.node + "   ·   Git " + event.git.split(" ").pop();
@@ -140,6 +147,8 @@ function receive(event) {
     $("copy").textContent = "Скопировать приглашение";
     $("copy").onclick = () => { device.copyCode(shortCode || invite); $("copy").textContent = "Скопировано"; };
     $("confirm").disabled = false;
+    $("rememberLabel").hidden = !event.canRemember;
+    $("remember").checked = false;
     $("confirm").hidden = state !== "verify";
     return;
   }
@@ -154,4 +163,69 @@ function receive(event) {
     workspaceMismatch: "Включите рабочую область с ИИ-агентами на ПК.",
     internetError: "Нет связи с сервером. Проверьте интернет и повторите попытку."
   })[state] || "Не удалось подключиться. Создайте новое приглашение.";
+}
+
+const deviceCommand = (op,fields={}) => send("devices",{full:$("full").checked,command:{op,...fields}});
+let settingsDirty=false;
+$("devices").onclick=()=>{
+  show("book");
+  settingsDirty=false;
+  $("grantScope").textContent=$("projects").value+" · "+($("full").checked?"Файлы и команды":"Только чтение")+
+    ". Обладатель пароля сможет подключаться с этими правами, пока приложение открыто.";
+  deviceCommand("visible",{visible:true});
+};
+$("bookBack").onclick=goBack;
+$("refreshBook").onclick=()=>deviceCommand("refresh");
+$("cancelLink").onclick=()=>deviceCommand("cancel");
+$("loginForm").onsubmit=e=>{
+  e.preventDefault();
+  deviceCommand("login",{id:$("peerId").value.replace(/\s/g,""),password:$("peerPassword").value,temporary:$("isTemp").checked});
+  $("peerPassword").value="";
+};
+$("settingsForm").oninput=()=>{ settingsDirty=true; };
+$("settingsForm").onsubmit=e=>{
+  e.preventDefault();
+  settingsDirty=false;
+  deviceCommand("settings",{name:$("deviceName").value,...Object.fromEntries(["enabled","ask","notify","reconnect"].map(k=>[k,$(k).checked]))});
+};
+$("passwordForm").onsubmit=e=>{
+  e.preventDefault(); deviceCommand("password",{password:$("ownPassword").value}); $("ownPassword").value="";
+};
+$("makeTemp").onclick=()=>deviceCommand("temp");
+for (const op of ["clearPassword","clearTemp"]) $(op).onclick=()=>deviceCommand(op);
+function renderBook(book) {
+  const date=t=>new Date(t).toLocaleString("ru-RU");
+  $("myId").textContent="ID   "+book.id.match(/.{4}/g).join("  ")+"    ·    Копировать";
+  $("myId").onclick=()=>device.copyCode(book.id);
+  $("presence").textContent=book.name+" · "+(book.enabled?(book.online?"Интернет и локальная сеть":book.local?"Локальная сеть":"Подключение…"):"Приём отключён");
+  if (book.info || !book.pending && $("bookInfo").textContent.startsWith("Подключение к ")) $("bookInfo").textContent=book.info || "";
+  $("passwordScope").textContent=(book.permanent?"Постоянный пароль · "+book.permission:"Постоянный пароль не задан")+
+    (book.temporary?"\nРазовый · "+book.temporaryScope+" · до "+date(book.temporary):"");
+  $("clearPassword").hidden=!book.permanent;
+  $("clearTemp").hidden=!book.temporary;
+  if (book.code) {
+    $("tempCode").textContent=book.code+" · Скопировать";
+    $("tempCode").onclick=()=>device.copyCode(book.code);
+  }
+  if (!book.temporary) { $("tempCode").textContent=""; $("tempCode").onclick=null; }
+  $("tempCode").hidden=!book.temporary;
+  $("cancelLink").hidden=!book.pending;
+  if (!settingsDirty) {
+    $("deviceName").value=book.name;
+    for (const k of ["enabled","ask","notify","reconnect"]) $(k).checked=book[k];
+  }
+  $("contacts").replaceChildren(...book.contacts.map(row=>{
+    const tile=document.createElement("section"), name=document.createElement("strong"), info=document.createElement("p");
+    name.textContent=row.name+"  ·  "+row.status;
+    info.textContent=[row.os+" · "+row.id,row.access,row.agents.join(" · "),row.last?"Последняя связь "+date(row.last):""].filter(Boolean).join("\n");
+    const open=document.createElement("button"),forget=document.createElement("button");
+    open.textContent="Подключиться"; open.className="primary"; open.disabled=book.pending || !book.enabled;
+    open.onclick=()=>deviceCommand("connect",{id:row.id});
+    forget.textContent="Забыть устройство";
+    forget.onclick=()=>{forget.textContent="Подтвердить отзыв доступа";forget.onclick=()=>deviceCommand("forget",{id:row.id});};
+    tile.append(name,info,open,forget);
+    return tile;
+  }));
+  if (!book.contacts.length) $("contacts").textContent="Чтобы сохранить ПК, запросите доверие на нём при первом подключении и подтвердите на телефоне.";
+  $("deviceLog").textContent=book.history.map(e=>date(e.time)+" · "+e.id+"\n"+e.event).join("\n\n") || "Пока нет подключений";
 }

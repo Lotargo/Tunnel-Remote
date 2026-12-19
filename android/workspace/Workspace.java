@@ -12,22 +12,28 @@ import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.widget.Toast;
 import android.os.Bundle;
-import android.system.Os;
+import android.os.IBinder;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.*;
-import java.nio.file.Files;
-import java.util.Map;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+
 
 public final class Workspace extends Activity {
     private static final String HOME = "file:///android_asset/index.html";
-    private final ExecutorService writer = Executors.newSingleThreadExecutor();
+    private WorkspaceService service;
+    private boolean bound, loaded, started;
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            service = ((WorkspaceService.LocalBinder) binder).service();
+            if (loaded) service.attach(Workspace.this);
+        }
+        @Override public void onServiceDisconnected(ComponentName name) { service = null; }
+    };
     private WebView launcher, chat;
     private FrameLayout root;
-    private volatile Process process;
     private volatile boolean closed;
     private boolean pairing;
     private static final int PICK = 31, CAMERA = 32, VOICE = 33;
@@ -43,6 +49,8 @@ public final class Workspace extends Activity {
         launcher = view("file:///android_asset/");
         launcher.getSettings().setBlockNetworkLoads(true);
         launcher.addJavascriptInterface(new Controls(), "device");
+        bound = bindService(new Intent(this, WorkspaceService.class), connection, BIND_AUTO_CREATE);
+        if (!bound) failure("Не удалось запустить среду разработки.");
         launcher.loadUrl(HOME);
     }
 
@@ -74,8 +82,10 @@ public final class Workspace extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", null);
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (v == launcher && HOME.equals(url) && process == null && !closed)
-                    new Thread(Workspace.this::runEngine).start();
+                if (v == launcher && HOME.equals(url) && !closed) {
+                    loaded = true;
+                    if (service != null) service.attach(Workspace.this);
+                }
             }
         });
         root.addView(w);
@@ -115,99 +125,56 @@ public final class Workspace extends Activity {
         }
     }
 
-    private void copy(String asset, File dest) throws IOException {
-        String[] children = getAssets().list(asset);
-        if (children.length == 0) {
-            try (InputStream stream = getAssets().open(asset)) { Files.copy(stream, dest.toPath()); }
-        } else {
-            Files.createDirectories(dest.toPath());
-            for (String name : children) copy(asset + "/" + name, new File(dest, name));
-        }
+    boolean visible() { return started && !closed; }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        if (service != null) service.updateForeground();
+        if (pairing) requestNotifications();
     }
 
-    private void runEngine() {
-        File runtime = null;
-        try {
-            runtime = Files.createTempDirectory(getCacheDir().toPath(), "workspace-").toFile();
-            copy("engine", runtime);
-            File bin = new File(runtime, "bin");
-            Files.createDirectory(bin.toPath());
-            JSONObject names = new JSONObject(new String(Files.readAllBytes(new File(runtime, "runtime.json").toPath())));
-            for (var it = names.keys(); it.hasNext();) {
-                String alias = it.next();
-                Os.symlink(new File(getApplicationInfo().nativeLibraryDir, names.getString(alias)).getPath(),
-                    new File(bin, alias).getPath());
-            }
-            File home = new File(getFilesDir(), "home");
-            File projects = new File(home, "projects");
-            Files.createDirectories(projects.toPath());
-            ProcessBuilder pb = new ProcessBuilder(new File(bin,"node").getPath(), new File(runtime,"cli.mjs").getPath(),
-                getPreferences(0).getString("project", ""));
-            pb.directory(projects);
-            Map<String,String> env = pb.environment();
-            env.put("HOME", home.getPath());
-            env.put("PATH", bin + ":/system/bin");
-            env.put("LD_LIBRARY_PATH", bin.getPath());
-            env.put("SHELL", "/system/bin/sh");
-            env.put("TMPDIR", getCacheDir().getPath());
-            env.put("LANG", "en_US.UTF-8");
-            env.put("GIT_CONFIG_NOSYSTEM", "1");
-            env.put("GIT_EXEC_PATH", bin.getPath());
-            env.put("GIT_TEMPLATE_DIR", Files.createDirectory(new File(runtime,"templates").toPath()).toString());
-            env.put("GIT_SSL_CAINFO", new File(runtime, "cert.pem").getPath());
-            env.put("SSL_CERT_FILE", env.get("GIT_SSL_CAINFO"));
-            env.put("TUNNEL_REMOTE_DATA_DIR", new File(home, ".tunnel").getPath());
-            Process p = pb.start();
-            process = p;
-            if (closed) p.destroy();
-            StringBuffer diagnostic = new StringBuffer();
-            new Thread(() -> {
-                try (BufferedReader errors = new BufferedReader(new InputStreamReader(p.getErrorStream()))) {
-                    String line;
-                    while ((line = errors.readLine()) != null)
-                        if (diagnostic.length() < 600) diagnostic.append(line, 0, Math.min(240, line.length())).append('\n');
-                } catch (IOException ignored) {}
-            }).start();
-            boolean started = false;
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    if (line.startsWith("{")) {
-                        try {
-                            JSONObject event = new JSONObject(line);
-                            if (event.has("state")) {
-                                started = true;
-                                runOnUiThread(() -> receive(event));
-                                continue;
-                            }
-                        } catch (org.json.JSONException ignored) {}
-                    }
-                }
-            }
-            failure("Node.js (" + p.waitFor() + ") " + (started ? "" : diagnostic.toString()));
-        } catch (Exception e) {
-            failure(e.toString());
-        } finally {
-            if (runtime != null) {
-                try (var paths = Files.walk(runtime.toPath())) {
-                    paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
-                } catch (IOException ignored) {}
-            }
-        }
+    @Override protected void onStop() {
+        started = false;
+        super.onStop();
     }
 
-    private void failure(String message) {
-        runOnUiThread(() -> {
-            if (!closed) new AlertDialog.Builder(this).setTitle("Остановлена среда разработки")
-                .setMessage(message).setCancelable(false).setPositiveButton("Закрыть", (d, i) -> finish()).show();
-        });
+    private void requestNotifications() {
+        if (!visible() || android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            getPreferences(0).getBoolean("askedNotifications", false)) return;
+        getPreferences(0).edit().putBoolean("askedNotifications", true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 34);
     }
 
-    private void receive(JSONObject event) {
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != 34) return;
+        if (results.length == 0 || results[0] != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            Toast.makeText(this, "Чтобы отключаться из шторки, разрешите уведомления в настройках Android.", Toast.LENGTH_LONG).show();
+        else if (service != null) service.refreshNotification();
+    }
+
+    void backgroundUnavailable() {
+        Toast.makeText(this, "Не удалось запустить фоновую службу. Оставьте приложение открытым.", Toast.LENGTH_LONG).show();
+    }
+
+    void failure(String message) {
+        if (!closed) new AlertDialog.Builder(this).setTitle("Остановлена среда разработки")
+            .setMessage(message).setCancelable(false).setPositiveButton("Закрыть", (d, i) -> finish()).show();
+    }
+
+    void receive(JSONObject event) {
         if (closed) return;
         String state = event.optString("state");
-        if ("ready".equals(state)) getPreferences(0).edit().putString("project", event.optString("name")).apply();
-        pairing = java.util.Arrays.asList("starting", "inviting", "verify", "waiting", "connected").contains(state);
+        if ("devices".equals(state)) {
+            JSONObject book = event.optJSONObject("book");
+            if (book != null && book.has("alert")) Toast.makeText(this,book.optString("alert"),Toast.LENGTH_SHORT).show();
+            launcher.evaluateJavascript("receive(" + event + ")", null);
+            return;
+        }
+        pairing = event.optBoolean("pairing");
+        if (pairing) requestNotifications();
         if ("connected".equals(state)) {
             String url = event.optString("workspaceUrl");
             if (!url.matches("http://127\\.0\\.0\\.1:[0-9]+/#[a-zA-Z0-9_-]{43}")) { stopPair(); return; }
@@ -242,13 +209,8 @@ public final class Workspace extends Activity {
     // Only the packaged launcher has a bridge. The paired workspace has its own WebView.
     public final class Controls {
         @JavascriptInterface public void send(String data) {
-            if (closed || process == null || data.length() > 1000000 || data.contains("\n")) return;
-            writer.submit(() -> {
-                try {
-                    OutputStream out = process.getOutputStream();
-                    out.write((data + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    out.flush();
-                } catch (IOException ignored) {}
+            runOnUiThread(() -> {
+                if (!closed && service != null) service.send(data);
             });
         }
         @JavascriptInterface public void copyCode(String code) {
@@ -274,11 +236,8 @@ public final class Workspace extends Activity {
 
     @Override protected void onDestroy() {
         closed = true;
-        writer.shutdownNow();
-        Process p = process;
-        if (p != null) {
-            try { p.getOutputStream().close(); } catch (IOException ignored) {}
-        }
+        if (service != null) service.detach(this);
+        if (bound) unbindService(connection);
         root.removeAllViews();
         if (chat != null) chat.destroy();
         launcher.destroy();

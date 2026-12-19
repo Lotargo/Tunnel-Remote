@@ -3,6 +3,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, writeFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { PairSession } from "../../src/pairing.mjs";
+import { Devices } from "../../src/devices.mjs";
 import { runMcp } from "../../src/mcp.mjs";
 import { edit } from "./editor.mjs";
 import { localControls } from "./local-controls.mjs";
@@ -22,6 +23,18 @@ function start() {
     .filter(item => item.isDirectory() && valid(item.name)).map(item => item.name).sort();
   const version = git("--version");
   let session, command;
+  const preset = full => ({ action:"host", internet:true, workspace:true, project:process.cwd(),
+    ...(full === true ? {full:true} : {folder:process.cwd()}) });
+  function host(options,link) {
+    if (options.action!=="host" || command || session) throw Error();
+    const pair = session = new PairSession(message => {
+      if (pair.closed) session = null;
+      send({ ...message, pairing: !pair.closed });
+    },devices,link);
+    pair.localControls = localControls(process.cwd(), options.full === true, pair.controller.signal);
+    void pair.start(options).catch(() => pair.stop("failed"));
+  }
+  const devices=new Devices({send,start:host,busy:()=>!!session || !!command,mobile:true});
   function select(name, create = false, demo = false) {
     if (!valid(name)) throw Error();
     const dir = join(projects, name);
@@ -47,8 +60,13 @@ function start() {
     try {
       const request = JSON.parse(line);
       const { action, name, text, full } = request;
-      if (action === "stop") return session?.stop();
-      if (action === "confirm") return void session?.confirm().catch(() => session?.stop("failed"));
+      if (action === "devices") return void devices.ready.then(() => {
+        // A recreated launcher needs a fresh snapshot, without replaying one-time passwords.
+        if (request.command?.op === "open" && devices.data) return devices.show();
+        return devices.command(request.command, preset(full));
+      });
+      if (action === "stop") { devices.stop(); return session?.stop(); }
+      if (action === "confirm") return void session?.confirm(false,request.remember===true).catch(() => session?.stop("failed"));
       if (session || command) return;
       if (["list", "read", "save"].includes(action)) {
         try { send(edit(process.cwd(), request)); }
@@ -64,18 +82,11 @@ function start() {
           });
         command.stdin.end();
       }
-      if (action === "host") {
-        const pair = session = new PairSession(message => {
-          if (pair.closed) session = null;
-          send(message);
-        });
-        pair.localControls = localControls(process.cwd(), full === true, pair.controller.signal);
-        void pair.start({ action, internet: true, workspace: true,
-          ...(full === true ? { full } : { folder: process.cwd() }) }).catch(() => pair.stop("failed"));
-      }
+      if (action === "host" && !devices.link) { devices.retry=null; host(preset(full)); }
     } catch { send({ state: "invalid" }); }
   });
   input.on("close", () => {
+    devices.close();
     command?.kill();
     session?.stop();
   });

@@ -22,6 +22,37 @@
 <label><input name="access" id="full" type="radio">Файлы и команды<small>Доступ ко всем проектам и данным приложения</small></label>
 </div>
 <button class="primary" id="connect">Создать приглашение</button>
+<button id="devices">Мои устройства</button>
+</main>
+<main id="book" hidden>
+<div class="row"><button id="bookBack">‹　К проекту</button><button id="refreshBook">Обновить</button></div>
+<h1>Мои устройства</h1>
+<button id="myId"></button>
+<p id="presence"></p><p id="bookInfo" role="status"></p>
+<div id="contacts"></div>
+<button id="cancelLink" hidden>Остановить подключение</button>
+<details><summary>Подключиться по ID</summary>
+<p>На ПК выберите «Клиент», включите агенты и задайте пароль в разделе «Мои устройства».</p>
+<form id="loginForm"><input id="peerId" inputmode="numeric" placeholder="ID компьютера" maxlength="16" required>
+<input id="peerPassword" type="password" placeholder="Пароль" autocomplete="off" maxlength="128" required>
+<label><input id="isTemp" type="checkbox"> Временный пароль</label>
+<button class="primary">Подключиться</button></form></details>
+<details><summary>Доступ к проекту по паролю</summary>
+<p id="grantScope"></p><p id="passwordScope"></p>
+<form id="passwordForm"><input id="ownPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="От 12 символов" required>
+<button>Задать постоянный пароль</button></form>
+<button id="clearPassword">Отключить постоянный пароль</button>
+<button id="makeTemp">Одноразовый пароль на 10 минут</button>
+<button id="tempCode" hidden></button><button id="clearTemp" hidden>Отозвать временный пароль</button>
+</details>
+<details><summary>Настройки</summary>
+<form id="settingsForm"><input id="deviceName" maxlength="48" placeholder="Имя устройства" required>
+<label><input type="checkbox" id="enabled"> Принимать подключения</label>
+<label><input type="checkbox" id="ask"> Всегда спрашивать подтверждение</label>
+<label><input type="checkbox" id="notify"> Уведомлять о появлении в сети</label>
+<label><input type="checkbox" id="reconnect"> Восстанавливать связь</label>
+<button>Сохранить</button></form></details>
+<details><summary>История подключений</summary><div id="deviceLog"></div></details>
 </main>
 <main id="files" hidden>
 <button id="up">‹　Назад</button>
@@ -39,6 +70,7 @@
 <h1 id="title"></h1><p id="help"></p>
 <div id="code" hidden></div>
 <button id="copy" hidden>Скопировать приглашение</button>
+<label id="rememberLabel" hidden><input id="remember" type="checkbox"> Доверять этому ПК для выбранного проекта и прав. Разрешить повторное подключение без пароля</label>
 <button class="primary" id="confirm" hidden>Коды совпадают</button>
 <button id="cancel">Отмена</button>
 </main>
