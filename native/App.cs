@@ -65,6 +65,11 @@ internal sealed partial class App : Forms.IWin32Window
 
     class Message
     {
+        public DeviceBook book { get; set; }
+        public bool canRemember { get; set; }
+        public string savedRole { get; set; }
+        public string savedAccess { get; set; }
+        public bool savedWorkspace { get; set; }
         public bool transfers { get; set; }
         public bool manager { get; set; }
         public bool desktop { get; set; }
@@ -149,6 +154,7 @@ internal sealed partial class App : Forms.IWin32Window
         quiet = Get<CheckBox>("Quiet");
         grantNotebook = Get<CheckBox>("GrantNotebook");
         workspaceMode = Get<CheckBox>("WorkspaceMode");
+        SetupDevices();
         Get<Button>("OpenWorkspace").Click += delegate { OpenWorkspace(); };
         Get<Button>("RevokeNotebook").Click += delegate { Send(new { action = "revokeNotebook" }); };
         openBook = Get<Button>("OpenBook");
@@ -312,6 +318,8 @@ internal sealed partial class App : Forms.IWin32Window
         if (phone != isPhone) incoming.Clear();
         phone = isPhone;
         Show(quiet, !phone);
+        Show(Get<Expander>("Devices"), !phone);
+        Show(Get<CheckBox>("RequestTrust"), !phone && !isHost);
         ResetPhone();
         serving = isHost;
         toHost.Tag = isHost ? "selected" : "";
@@ -635,9 +643,8 @@ internal sealed partial class App : Forms.IWin32Window
         if (running) {
             if (state == "verify") {
                 start.IsEnabled = false;
-                if (serving && grantNotebook.IsVisible && grantNotebook.IsChecked == true)
-                    Send(new { action = "confirm", notebookAgent = true });
-                else Send(new { action = "confirm" });
+                Send(new { action = "confirm", notebookAgent = serving && grantNotebook.IsVisible && grantNotebook.IsChecked == true,
+                    remember = serving && Get<CheckBox>("TrustPeer").IsChecked == true });
                 grantNotebook.IsEnabled = false;
             }
             return;
@@ -650,7 +657,9 @@ internal sealed partial class App : Forms.IWin32Window
         if (!serving) {
             if (incoming.Text.Trim().Length == 0) { Warn("Вставьте приглашение с хоста."); return; }
             start.IsEnabled = false;
-            Send(new { action = "client", invite = incoming.Text.Trim(), phone = phone, workspace = !phone && workspaceMode.IsChecked == true });
+            Send(new { action = "client", invite = incoming.Text.Trim(), phone = phone, workspace = !phone && workspaceMode.IsChecked == true,
+                remember = !phone && Get<CheckBox>("RequestTrust").IsChecked == true });
+            Get<CheckBox>("RequestTrust").IsChecked = false;
             return;
         }
         var values = new Dictionary<string, object> { { "action", "host" } };
@@ -745,6 +754,12 @@ internal sealed partial class App : Forms.IWin32Window
 
     void Render(Message m)
     {
+        if (m.state == "devices") { RenderDevices(m.book); return; }
+        if (m.savedRole != null) {
+            Choose(m.savedRole == "host");
+            workspaceMode.IsChecked = m.savedWorkspace;
+            status.Text = "Подключение · " + m.savedAccess;
+        }
         RenderPanel(m);
         if (tray == null || quitting) return;
         if (m.state == "managerEvent" || m.state == "managerResult" || m.state == "note") return;
@@ -788,12 +803,15 @@ internal sealed partial class App : Forms.IWin32Window
             network.SelectedIndex = 0;
             status.Text = "Готов к подключению";
             adapter.IsEnabled = start.IsEnabled = true;
+            DeviceCommand(new { op = "open" });
             return;
         }
         timer.Stop();
         running = state == "starting" || state == "inviting" || state == "verify" ||
             state == "connected" || state == "streaming" || state == "offline" || state == "waiting";
         bool verify = state == "verify";
+        Get<CheckBox>("TrustPeer").IsChecked = false;
+        Show(Get<CheckBox>("TrustPeer"), verify && m.canRemember);
         grantNotebook.IsChecked = false;
         grantNotebook.IsEnabled = verify;
         Show(grantNotebook, verify && serving && m.canGrantNotebook);
@@ -831,6 +849,7 @@ internal sealed partial class App : Forms.IWin32Window
         Show(Get<StackPanel>("Client"), false);
         Show(Get<StackPanel>("Host"), false);
         Show(workspaceMode, false);
+        Show(Get<CheckBox>("RequestTrust"), false);
         Show(Get<StackPanel>("Live"), true);
         Show(Get<StackPanel>("Invitation"), state == "inviting");
         Show(code, verify);

@@ -230,6 +230,9 @@
           <CheckBox x:Name="Quiet" Margin="1,18,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center"
                     Foreground="{DynamicResource Secondary}" FontSize="14" Content="Тихий режим"
                     ToolTip="На этом ПК блокнот не откроется сам. Записи можно прочитать вручную. Подтверждения доступа остаются."/>
+          <Expander x:Name="Devices" Header="Мои устройства" Margin="0,16,0,4" Foreground="{DynamicResource Strong}">
+            <StackPanel x:Name="DevicePanel" Margin="2,10,8,2"/>
+          </Expander>
           <StackPanel x:Name="FileBox" Visibility="Collapsed" Margin="0,14,0,0">
             <UniformGrid x:Name="FileActions" Rows="1">
               <Button x:Name="OpenManager" Content="Файловый менеджер" FontSize="13" Height="40" Padding="4,0"
@@ -346,6 +349,9 @@
               </StackPanel>
               <TextBlock x:Name="Note" Style="{StaticResource Small}" Margin="0,10,0,0"/>
             </StackPanel>
+            <CheckBox x:Name="RequestTrust" Margin="0,14,0,0" Foreground="{DynamicResource Strong}">
+              <TextBlock TextWrapping="Wrap" Text="Сохранить связь и разрешить повторный вход с этого устройства без пароля"/>
+            </CheckBox>
             <CheckBox x:Name="WorkspaceMode" Margin="0,18,0,0" Foreground="{DynamicResource Strong}"
                       VerticalContentAlignment="Center" Content="Рабочая область с ИИ-агентами"/>
             <StackPanel x:Name="Live" Visibility="Collapsed">
@@ -367,6 +373,9 @@
               <Button x:Name="OpenWorkspace" Visibility="Collapsed" Height="44" Margin="0,16,0,0"
                       Background="{DynamicResource Mint}" Foreground="{DynamicResource FmInk}" FontWeight="SemiBold"
                       Content="Открыть рабочую область"/>
+              <CheckBox x:Name="TrustPeer" Visibility="Collapsed" Margin="0,16,0,0" Foreground="{DynamicResource Strong}">
+                <TextBlock TextWrapping="Wrap" Text="Доверять этому устройству с выбранными правами и разрешить вход без пароля"/>
+              </CheckBox>
               <CheckBox x:Name="GrantNotebook" Visibility="Collapsed" Margin="0,16,0,0" VerticalContentAlignment="Center"
                         Foreground="{DynamicResource Strong}" HorizontalContentAlignment="Stretch">
                 <TextBlock TextWrapping="Wrap" Margin="4,0,0,0" FontSize="14" LineHeight="20"

@@ -52,7 +52,7 @@ async function localDescription(peer, type) {
 
 // Commit exactly one transport before showing the code. The relay and ICE
 // control bytes never enter the MCP stream. A bad handshake is always fatal.
-export async function selectRoute(socket, caller, signal, launch = startPeer, phoneBinding, workspace = false) {
+export async function selectRoute(socket, caller, signal, launch = startPeer, phoneBinding, workspace = false, remember = false) {
   signal.throwIfAborted();
   const relay = relayPeer(socket);
   if (!phoneBinding) socket.disableRenegotiation();
@@ -64,6 +64,7 @@ export async function selectRoute(socket, caller, signal, launch = startPeer, ph
   let iceTimer;
   try {
     const features = phoneBinding ? {} : { notebook: 1, notebookAgent: 1, files: 1, manager: 1, desktop: 1, ...(workspace ? { agentWorkspace: 1 } : {}) };
+    if (remember && !phoneBinding) features.savePair = 1;
     const offer = caller ? JSON.stringify({ ...await localDescription(peer, "offer"), ...features })
       : await peerLine(relay);
     const request = JSON.parse(offer);
@@ -116,7 +117,7 @@ export async function selectRoute(socket, caller, signal, launch = startPeer, ph
   }
 }
 
-export async function dialInternet({ hostname, key }, signal, workspace = false) {
+export async function dialInternet({ hostname, key }, signal, workspace = false, remember = false) {
   signal.throwIfAborted();
   const outer = connect({ host: hostname, servername: hostname, port: 443, rejectUnauthorized: true });
   outer.on("error", () => outer.destroy());
@@ -128,7 +129,7 @@ export async function dialInternet({ hostname, key }, signal, workspace = false)
       checkServerIdentity: () => undefined });
     socket.on("error", () => socket.destroy());
     await once(socket, "secureConnect", { signal: setup });
-    return await selectRoute(socket, true, signal, startPeer, undefined, workspace);
+    return await selectRoute(socket, true, signal, startPeer, undefined, workspace, remember);
   } catch (error) {
     outer.destroy();
     throw error;

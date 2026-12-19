@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -96,7 +97,9 @@ for (const full of [false, true]) test("workspace pairing exposes the private ch
   assert.ok((await request({ ...watch, chat: randomUUID() })).error);
   if (full) assert.equal((await request(watch)).result, true);
   else assert.ok((await request(watch)).error);
-  assert.equal(providers.find(item => item.id === "agy").available, false);
+  const agy = process.platform === "win32" && !!process.env.LOCALAPPDATA &&
+    existsSync(join(process.env.LOCALAPPDATA, "agy/bin/agy.exe"));
+  assert.equal(providers.find(item => item.id === "agy").available, agy);
   if (!full && process.env.TR_WORKSPACE_CATALOG_TEST === "1") {
     for (const provider of ["codex", "opencode"]) {
       assert.equal(providers.find(item => item.id === provider).available, true);

@@ -1,5 +1,8 @@
 import { spawn } from "node:child_process";
-import { createHash, hkdfSync, randomBytes } from "node:crypto";
+import { createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { Devices } from "./devices.mjs";
+import { WorkspaceRuntimes } from "./agent-workspace-runtimes.mjs";
+import { workspaceDirectory } from "./agent-workspace-link.mjs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir, networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
@@ -34,7 +37,8 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("host"), full: z.boolean().optional(), folder: path.optional(), profile: path.optional(),
     bind: z.string().optional(), endpoint: z.string().max(512).optional(), hostKey: path.optional(),
     stun: z.string().max(255).optional(), internet: z.boolean().optional(), workspace: z.boolean().optional() }),
-  z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), phone:z.boolean().optional(), workspace: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("client"), invite: z.string().trim().max(1200), remember:z.boolean().optional(), phone:z.boolean().optional(), workspace: z.boolean().optional() }),
+  z.strictObject({action:z.literal("devices"), command:z.record(z.string(),z.unknown()), preset:z.record(z.string(),z.unknown()).optional()}),
   z.strictObject({ action: z.literal("phoneInvite") }),
   z.strictObject({ action:z.literal("sessions"), provider:z.enum(["codex","opencode","agy"]),
     folder:path.optional(), revision:z.number().int().positive() }),
@@ -42,7 +46,7 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action:z.literal("observe"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
   z.strictObject({ action:z.literal("queue"), token:z.uuid(), expectedThreadId:z.uuid().optional() }),
   z.strictObject({ action:z.literal("decision"), token:z.uuid(), allow:z.boolean() }),
-  z.strictObject({ action: z.literal("confirm"), notebookAgent: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("confirm"), notebookAgent: z.boolean().optional(), remember:z.boolean().optional() }),
   z.strictObject({ action: z.literal("revokeNotebook") }),
   z.strictObject({ action: z.literal("note"), text: noteText }),
   z.strictObject({ action: z.literal("stop") }),
@@ -135,9 +139,21 @@ async function prepare(options, session) {
 export class PairSession {
   controller = new AbortController();
   get closed() { return this.controller.signal.aborted; }
-  constructor(send) { this.send = send; }
+  constructor(send,devices,link) {
+    this.send = send;
+    this.devices = devices;
+    this.link = link;
+    if (link) link.pair = this;
+  }
   emit(state, fields = {}) {
-    if (!this.closed) this.send({ state, ...fields });
+    if (this.closed) return;
+    if (state==="waiting" && this.waiting) return;
+    this.waiting=state==="waiting";
+    if (state === "inviting" && this.link) return this.devices.announce(fields.invite);
+    if (state === "connected") this.devices?.connected();
+    this.send({ state, ...fields, ...(this.link && state==="starting" && {
+      savedRole:this.role, savedWorkspace:this.workspaceMode, savedAccess:this.devices.data.contacts[this.link.id]?.peer.name || this.link.id,
+    }) });
   }
   timer(ms) {
     clearTimeout(this.timeout);
@@ -166,8 +182,11 @@ export class PairSession {
     if (this.child) setTimeout(() => this.child.kill(), 2500).unref();
     if (this.temp) void rm(this.temp, { force: true }).catch(() => {});
     this.send({ state });
+    if (this.devices?.link?.pair === this) this.devices.ended(this.lost);
+    else this.devices?.refreshStatus();
   }
   async start(options) {
+    this.options=options;
     this.role = options.action;
     this.workspaceMode = !!options.workspace;
     if (this.workspaceMode && options.phone) throw new Error("Рабочая область доступна между ПК.");
@@ -191,7 +210,8 @@ export class PairSession {
       if (this.phone && details.hostname) throw new Error("Нужно приглашение с телефона.");
       this.timer(Math.min(ttl, details.expiry - Date.now()));
       const { peer, offer, answer, transport } = details.hostname ?
-        await dialInternet(details, this.controller.signal, this.workspaceMode) : await dialRtc(details.key, {
+        await dialInternet(details, this.controller.signal, this.workspaceMode, options.remember) : await dialRtc(details.key, {
+        remember:options.remember,
         ...details, invitation: true, notebook: !options.phone, workspace: this.workspaceMode, cancel: this.controller.signal,
       });
       this.attach(peer, offer, answer, transport);
@@ -231,7 +251,7 @@ export class PairSession {
   inviteInternet(scope) {
     return hostInternet(this.controller.signal, (invite, expiry) => {
       this.timer(expiry - Date.now());
-      if (this.phone) {
+      if (this.phone || this.link) {
         this.emit("inviting", { invite, scope, expiry });
         return;
       }
@@ -248,6 +268,18 @@ export class PairSession {
   async waitForApproval() {
     if (this.closed) return;
     let approval = await peerLine(this.peer).catch(() => null);
+    if (approval === "SAVE_PAIR_V1" && this.options.remember && this.devices?.data && !this.link) {
+      if (!this.confirmed) await new Promise(resolve => {
+        this.onConfirmed = resolve;
+        this.controller.signal.addEventListener("abort",resolve,{once:true});
+      });
+      if (this.closed) return;
+      this.peer.stdin.write(JSON.stringify(this.devices.data.self)+"\n");
+      const {peer,key,sid}=JSON.parse(await peerLine(this.peer));
+      this.devices.remember(peer,key,this.options,sid,this);
+      this.peer.stdin.write("SAVED_V1\n");
+      approval = await peerLine(this.peer);
+    }
     if (this.workspaceMode) {
       if (approval !== "APPROVED_WORKSPACE_V1") return this.stop("workspaceMismatch");
       this.approved = true;
@@ -272,6 +304,7 @@ export class PairSession {
     this.workspaceBinding = createHash("sha256").update(offer).update("\0").update(answer).digest("hex");
     if (this.role === "host") {
       const features = JSON.parse(offer);
+      this.canRemember=!!this.devices?.data && !this.link && !this.phone && !this.options.endpoint && features.savePair===1;
       if (!!this.workspaceMode !== (features.agentWorkspace === 1)) return this.stop("workspaceMismatch");
       this.withBook = features.notebook === 1;
       this.hasFiles = this.withBook && features.files === 1;
@@ -279,14 +312,30 @@ export class PairSession {
       this.hasDesktop = this.hasManager && features.desktop === 1 && !!this.full && process.platform === "win32";
       this.canGrantNotebook = !this.workspaceMode && this.withBook && features.notebookAgent === 1;
     }
-    peer.once("close", () => this.stop());
+    peer.stdout.once("end",()=>{ this.lost=true; });
+    peer.once("close", () => { this.lost=true; this.stop(); });
     if (peer.exitCode !== null || peer.signalCode) return this.stop();
-    this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook, transport });
+    if (this.link && !this.link.ask && !this.devices.data.ask) {
+      void this.confirm().catch(()=>this.stop("failed"));
+      return;
+    }
+    this.emit("verify", { code: fingerprint(offer, answer), canGrantNotebook: this.canGrantNotebook, transport,
+      canRemember:!!this.canRemember });
   }
-  async confirm(grantNotebook = false) {
+  async confirm(grantNotebook = false, remember = false) {
     if (this.closed || !this.peer || this.confirmed) return;
     this.confirmed = true;
+    this.onConfirmed?.();
     if (this.role === "client") return this.join();
+    if (remember && this.canRemember) {
+      this.emit("waiting");
+      this.peer.stdin.write("SAVE_PAIR_V1\n");
+      const peer=JSON.parse(await peerLine(this.peer));
+      const key=randomBytes(32).toString("base64url"), sid=randomUUID();
+      this.peer.stdin.write(JSON.stringify({peer:this.devices.data.self,key,sid})+"\n");
+      if (await peerLine(this.peer)!=="SAVED_V1" || this.closed) return this.stop("failed");
+      this.devices.remember(peer,key,this.options,sid,this);
+    }
     this.notebookAgent = this.canGrantNotebook && grantNotebook;
     const env = { ...process.env };
     if (this.workspaceMode && this.full) env.TR_WORKSPACE_CLIENT = "1";
@@ -503,7 +552,14 @@ export async function panelEngine() {
   const lines = createInterface({ input: process.stdin });
   const send = data => process.stdout.write(JSON.stringify(data) + "\n");
   let session;
-  const stop = () => { session?.stop(); lines.close(); process.stdin.pause(); };
+  const devices = new Devices({ send, busy:()=>session && !session.closed, providers:()=>{
+    const r=new WorkspaceRuntimes(workspaceDirectory());
+    return ["Codex","OpenCode","Antigravity"].filter((_,i)=>r.available(["codex","opencode","agy"][i]));
+  },start:(options,link)=>{
+    const current=session=new PairSession(send,devices,link);
+    void current.start(options).catch(()=>current.stop("failed"));
+  }});
+  const stop = () => { devices.close(); session?.stop(); lines.close(); process.stdin.pause(); };
   process.stdout.on("error", stop);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -515,15 +571,20 @@ export async function panelEngine() {
         if (line.length > 150000) throw new Error();
         action = request.parse(JSON.parse(line));
       } catch { session?.stop(); send({ state: "failed" }); continue; }
-      if (action.action === "stop") session?.stop();
+      if (action.action==="devices") {
+        await devices.ready;
+        devices.command(action.command,action.preset);
+      }
+      else if (action.action === "stop") { devices.stop(); session?.stop(); }
       else if (action.action === "manager") void session?.manage(action.command,action.request);
       else if (action.action === "file") void session?.fileCommand(action.command);
       else if (action.action === "note") session?.post(action.text);
-      else if (action.action === "confirm") void session?.confirm(action.notebookAgent).catch(() => session?.stop("failed"));
+      else if (action.action === "confirm") void session?.confirm(action.notebookAgent,action.remember).catch(() => session?.stop("failed"));
       else if (action.action === "revokeNotebook") session?.revokeNotebook();
       else if (["sessions","bridge","observe","queue","decision"].includes(action.action)) session?.phone?.handle(action);
-      else if (!session || session.closed) {
-        const current = session = new PairSession(send);
+      else if ((!session || session.closed) && !devices.link) {
+        devices.retry=null;
+        const current = session = new PairSession(send,devices);
         void current.start(action).catch(() => current.stop(action.invite?.startsWith("TR2|") ? "internetError" : "failed"));
       }
     }
