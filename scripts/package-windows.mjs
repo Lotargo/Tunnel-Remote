@@ -103,7 +103,7 @@ try {
   ].join("\n\n"));
   const documents = ["README.md", "mcp.agent.example.json", "mcp.mxc.example.json", "mcp.workstation.example.json",
     "mcp.computer.example.json", "mcp.vm.example.json", "Dockerfile.vm", "docs/agent-workspace-shell.md",
-    "docs/agent-workspace-architecture.md", "docs/agent-workspace-lab.md"];
+    "docs/agent-workspace-architecture.md", "docs/agent-workspace-lab.md", "docs/devices.md"];
   documents.push("LICENSE", "docs/remote-desktop.md", "docs/mcp.md", "docs/file-manager.md",
     "docs/ssh-and-self-hosted.md", "docs/building.md",
     "android/workspace/README.md", "android/workspace/runtime-lock.json",
