@@ -123,8 +123,23 @@ try {
   await el("#quota-details").getByText("91,2% осталось").waitFor();
   assert.equal(await el("#quota-details").getByText("66% осталось").count(), 1);
   assert.equal(await el("#quota-details progress").count(), 5);
+  const quotaLayout = await el("#quota-details").evaluate(details => ({
+    cards: [...details.querySelectorAll(".quota-provider")].map(card => card.getBoundingClientRect().toJSON()),
+    bars: [...details.querySelectorAll(".quota-group-block")].map(group => group.querySelector("progress").getBoundingClientRect().toJSON()),
+  }));
+  assert.equal(quotaLayout.cards[0].height, quotaLayout.cards[1].height);
+  assert.equal(quotaLayout.bars.length, 3);
+  for (const bar of quotaLayout.bars) {
+    assert.ok(Math.abs(bar.y - quotaLayout.bars[0].y) <= 1, "Quota bars should start on the same row");
+    assert.ok(Math.abs(bar.width - quotaLayout.bars[0].width) <= 1, "Quota bars should have equal widths");
+  }
   assert.equal(await el(".settings-panels").evaluate(panel => panel.scrollHeight <= panel.clientHeight + 1), true);
   await shot("account-quotas");
+  await page.setViewportSize({ width: 580, height: 750 });
+  assert.equal(await el("#quota-details").evaluate(details => details.scrollWidth <= details.clientWidth + 1), true);
+  const narrowCards = await el("#quota-details .quota-provider").evaluateAll(cards => cards.map(card => card.getBoundingClientRect().toJSON()));
+  assert.ok(narrowCards[1].y >= narrowCards[0].bottom, "Quota cards should stack at narrow widths");
+  await page.setViewportSize({ width: 1920, height: 1032 });
   await click("#close-settings");
   await shot("welcome");
   await click("#model-effort-btn");

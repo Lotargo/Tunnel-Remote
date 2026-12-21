@@ -230,10 +230,9 @@ function renderQuota() {
     const groups = document.createElement("div"); groups.className = "quota-groups";
     for (const group of snapshot?.groups || []) {
       const groupBlock = document.createElement("div"); groupBlock.className = "quota-group-block";
-      if (group.label !== name || snapshot.groups.length > 1) {
-        const label = document.createElement("div"); label.className = "quota-group"; label.textContent = group.label;
-        groupBlock.append(label);
-      }
+      const label = document.createElement("div"); label.className = "quota-group";
+      label.textContent = group.label === name && snapshot.groups.length === 1 ? "Квота аккаунта" : group.label;
+      groupBlock.append(label);
       for (const window of group.windows) {
         const row = document.createElement("div"); row.className = "quota-row";
         const summary = document.createElement("div"); summary.className = "quota-summary";
