@@ -159,6 +159,13 @@ export class PairSession {
     clearTimeout(this.timeout);
     this.timeout = setTimeout(() => this.stop("expired"), ms);
   }
+  setInvitationExpiry(expiry) {
+    this.invitationExpiry = expiry;
+    this.invitationDeadline = performance.now() + Math.min(ttl, expiry - Date.now());
+  }
+  invitationRemaining() {
+    return Math.min(this.invitationExpiry - Date.now(), this.invitationDeadline - performance.now());
+  }
   stop(state = "closed") {
     if (this.closed) return;
     this.desktopHost?.close();
@@ -208,7 +215,8 @@ export class PairSession {
         : options.invite;
       const details = parseInvitation(rawInvite);
       if (this.phone && details.hostname) throw new Error("Нужно приглашение с телефона.");
-      this.timer(Math.min(ttl, details.expiry - Date.now()));
+      this.setInvitationExpiry(details.expiry);
+      this.timer(this.invitationRemaining());
       const { peer, offer, answer, transport } = details.hostname ?
         await dialInternet(details, this.controller.signal, this.workspaceMode, options.remember) : await dialRtc(details.key, {
         remember:options.remember,
@@ -230,8 +238,9 @@ export class PairSession {
     validateStun(stun);
     const credential = endpoint && await readPairKey(hostKey);
     this.controller.signal.throwIfAborted();
-    const expiry = Date.now() + ttl;
-    this.timer(ttl);
+    const expiry = Math.floor((Date.now() + ttl) / 1000) * 1000;
+    this.setInvitationExpiry(expiry);
+    this.timer(this.invitationRemaining());
     const template = invitation(endpoint || "lan", stun, expiry);
     const [, random, time] = template.split("|");
     const key = inviteKey(random, time, stun || "");
@@ -249,20 +258,36 @@ export class PairSession {
     if (bind) this.emit("inviting", { invite: template.replace("|lan|", "|" + this.listener.target + "|"), scope, expiry });
   }
   inviteInternet(scope) {
+    const renew = this.role === "host" && !this.phone && !this.link;
+    const usedCodes = new Set();
     return hostInternet(this.controller.signal, (invite, expiry) => {
-      this.timer(expiry - Date.now());
+      const renewing = this.invitationExpiry !== undefined;
+      this.setInvitationExpiry(expiry);
+      this.pendingInvitation = invite;
+      if (renew) {
+        // The listener rotates the invitation without releasing its OpenTunnel route.
+        clearTimeout(this.timeout);
+        if (renewing) this.emit("starting", { internet: true, renewing: true });
+      } else this.timer(this.invitationRemaining());
       if (this.phone || this.link) {
         this.emit("inviting", { invite, scope, expiry });
         return;
       }
-      void publishShortCode(invite, this.controller.signal).then(
-        shortCode => { if (!this.closed && !this.peer) this.emit("inviting", { invite, shortCode, scope, expiry }); },
-        () => { if (!this.closed && !this.peer) this.emit("inviting", { invite, scope, expiry }); },
+      const show = shortCode => {
+        if (!this.closed && !this.peer && this.pendingInvitation === invite && this.invitationRemaining() > 0) {
+          this.emit("inviting", { invite, shortCode, scope, expiry });
+        }
+      };
+      void publishShortCode(invite, this.controller.signal, usedCodes).then(
+        show, () => show(undefined),
       );
     }, ({ peer, offer, answer, transport }) => {
       this.attach(peer, offer, answer, transport);
       if (this.phone) void this.waitForApproval().catch(() => this.stop("phoneError"));
-    }, {phone: !!this.phone})
+    }, { phone: !!this.phone, renew, onAccept: () => {
+      this.pendingInvitation = undefined;
+      if (renew) this.timer(this.invitationRemaining());
+    } })
       .catch(() => { if (!this.peer || this.transport === "relay") this.stop("internetError"); });
   }
   async waitForApproval() {
@@ -298,6 +323,10 @@ export class PairSession {
   }
   attach(peer, offer, answer, transport) {
     if (this.closed || this.peer) return peer.kill();
+    if (this.invitationRemaining() <= 0) {
+      peer.kill();
+      return this.stop("expired");
+    }
     this.listener?.seal();
     this.peer = peer;
     this.transport = transport;
@@ -324,6 +353,7 @@ export class PairSession {
   }
   async confirm(grantNotebook = false, remember = false) {
     if (this.closed || !this.peer || this.confirmed) return;
+    if (this.invitationRemaining() <= 0) return this.stop("expired");
     this.confirmed = true;
     this.onConfirmed?.();
     if (this.role === "client") return this.join();

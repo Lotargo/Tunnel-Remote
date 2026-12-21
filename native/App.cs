@@ -99,6 +99,7 @@ internal sealed partial class App : Forms.IWin32Window
         public string[] addresses { get; set; }
         public string invite { get; set; }
         public string shortCode { get; set; }
+        public bool renewing { get; set; }
         public string scope { get; set; }
         public string code { get; set; }
         public string version { get; set; }
@@ -306,7 +307,17 @@ internal sealed partial class App : Forms.IWin32Window
 
     void Countdown()
     {
-        long left = Math.Max(0, (expiry - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000);
+        long remaining = expiry - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (remaining <= 0) {
+            timer.Stop();
+            ticket.Clear();
+            Get<TextBlock>("ShortCode").Text = "";
+            Show(Get<StackPanel>("ShortCodeBox"), false);
+            Show(Get<StackPanel>("Invitation"), false);
+            phase.Text = "Время приглашения истекло";
+            return;
+        }
+        long left = (remaining + 999) / 1000;
         phase.Text = String.Format(phone ? "Ожидаем телефон   {0}:{1:00}" : "Ожидаем клиента   {0}:{1:00}", left / 60, left % 60);
     }
 
@@ -869,16 +880,15 @@ internal sealed partial class App : Forms.IWin32Window
         Get<ScrollViewer>("Body").ScrollToTop();
         status.Text = "Закрытие окна завершит сеанс";
         if (state == "starting" || state == "offline") {
-            heading.Text = state == "offline" ? "Сервер пока\nнедоступен" : "Устанавливаем\nсоединение";
-            hint.Text = state == "offline" ? "Повторяем подключение до истечения приглашения." :
+            heading.Text = m.renewing ? "Обновляем\nприглашение" : state == "offline" ? "Сервер пока\nнедоступен" : "Устанавливаем\nсоединение";
+            hint.Text = m.renewing ? "Срок действия предыдущего приглашения истёк. Создаём новое." :
+                state == "offline" ? "Повторяем подключение до истечения приглашения." :
                 m.internet && (serving || phone) ? "Готовим приглашение через OpenTunnel. При первом запуске выпуск сертификата может занять несколько минут." :
                 m.internet ? "Проверяем прямое соединение. Если оно недоступно, подключимся через OpenTunnel." : "Проверяем настройки WebRTC.";
-            phase.Text = "Подключение";
+            phase.Text = m.renewing ? "Обновление приглашения" : "Подключение";
             scope.Text = serving ? (grant.SelectedIndex == 0 ? "Полный доступ к ПК" : path.Text) : "";
         } else if (state == "inviting") {
             expiry = m.expiry;
-            Countdown();
-            timer.Start();
             heading.Text = phone ? "Приглашение\nдля телефона" : "Приглашение\nдля клиента";
             hint.Text = phone ? "Передайте строку на телефон по доверенному каналу. В Tunnel Assistant нажмите «Подключить ПК», вставьте приглашение и подключитесь через интернет." :
                 !String.IsNullOrEmpty(m.shortCode) ? "Введите 6 цифр на клиенте или передайте полную строку приглашения." :
@@ -889,6 +899,8 @@ internal sealed partial class App : Forms.IWin32Window
             }
             ticket.Text = m.invite;
             scope.Text = phone ? m.scope : (grant.SelectedIndex == 0 ? m.scope : m.scope + Environment.NewLine + path.Text);
+            timer.Start();
+            Countdown();
         } else if (verify) {
             incoming.Clear();
             if (phone) phoneRoute = route ?? "WebRTC";

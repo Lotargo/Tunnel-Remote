@@ -4,7 +4,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import { createServer, connect, rootCertificates } from "node:tls";
-import { authenticatePhone, parseInternet, phoneInvitation, selectRoute } from "../src/internet.mjs";
+import { authenticatePhone, hostInternet, parseInternet, phoneInvitation, selectRoute } from "../src/internet.mjs";
 import { peerLine } from "../src/rtc.mjs";
 
 test("TR2 accepts only fresh invitations for the pairing route and binds the route to the key", () => {
@@ -18,6 +18,47 @@ test("TR2 accepts only fresh invitations for the pairing route and binds the rou
     ticket.replace("pair.", "ssh."), ticket.replace("example", "host@local"), ticket + ":443", ticket + "/"]) {
     assert.throws(() => parseInternet(bad));
   }
+});
+
+test("an idle Internet invitation rotates its PSK and rejects the old one at expiry", { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: new Date() });
+  const controller = new AbortController();
+  const published = [Promise.withResolvers(), Promise.withResolvers()];
+  const invitations = [];
+  const accepted = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  let port;
+  const runProfile = operation => operation({ tunnel: { async connect({ routes }) {
+    port = Number(routes.pair.split(":").at(-1));
+    return { urls: { pair: "https://pair.fixture.opentunnel.xyz" }, closed: closed.promise, async close() { closed.resolve(); } };
+  } } }, {});
+  const task = hostInternet(controller.signal, (invite, expiry) => {
+    invitations.push({ invite, expiry });
+    published[invitations.length - 1]?.resolve({ invite, expiry });
+  }, () => {}, { renew: true, runProfile, onAccept: accepted.resolve }).catch(error => error);
+  t.after(async () => { controller.abort(); await task; });
+  const first = await published[0].promise;
+  const oldKey = parseInternet(first.invite).key;
+  t.mock.timers.tick(first.expiry - Date.now());
+  const second = await published[1].promise;
+  assert.throws(() => parseInternet(first.invite));
+  const newKey = parseInternet(second.invite).key;
+  assert.notDeepEqual(oldKey, newKey);
+  assert.ok(second.expiry > first.expiry);
+
+  const dial = key => connect({ host: "127.0.0.1", port, minVersion: "TLSv1.2", maxVersion: "TLSv1.2",
+    ciphers: "ECDHE-PSK-CHACHA20-POLY1305", pskCallback: () => ({ identity: "tunnel-remote/pc/2", psk: key }),
+    checkServerIdentity: () => undefined });
+  const stale = dial(oldKey);
+  t.after(() => stale.destroy());
+  await assert.rejects(once(stale, "secureConnect"));
+  const current = dial(newKey);
+  t.after(() => current.destroy());
+  await once(current, "secureConnect");
+  assert.equal(await accepted.promise, second.expiry);
+  t.mock.timers.tick(second.expiry - Date.now());
+  assert.equal(invitations.length, 2, "an accepted peer stops automatic renewal");
+  controller.abort();
 });
 
 // Real TLS over loopback, with deterministic ICE outcomes. No public connection.

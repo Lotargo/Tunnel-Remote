@@ -164,16 +164,18 @@ export async function authenticatePhone(socket, { key, context }) {
   return binding;
 }
 
-export function hostInternet(signal, ready, connected, { phone = false } = {}) {
-  return withProfile(async (client, profile) => {
+export function hostInternet(signal, ready, connected, { phone = false, renew = false, onAccept, runProfile = withProfile } = {}) {
+  return runProfile(async (client, profile) => {
     signal.throwIfAborted();
-    let details, tunnel, accepted;
+    let details, tunnel, accepted, renewalTimer, renewalDeadline;
     const incoming = Promise.withResolvers();
     const sockets = new Set();
-    const active = () => !accepted && !signal.aborted && details?.expiry > Date.now();
+    const authenticated = new WeakMap();
+    const active = () => !accepted && !signal.aborted && details?.expiry > Date.now() &&
+      (!renew || performance.now() < renewalDeadline);
     const accept = async socket => {
       socket.on("error", () => socket.destroy());
-      if (!active()) return socket.destroy();
+      if (!active() || (!phone && authenticated.get(socket) !== details)) return socket.destroy();
       let binding;
       if (phone) {
         try { binding = await authenticatePhone(socket, details); }
@@ -181,11 +183,16 @@ export function hostInternet(signal, ready, connected, { phone = false } = {}) {
         if (!active()) return socket.destroy();
       }
       accepted = socket;
+      clearTimeout(renewalTimer);
+      onAccept?.(details.expiry);
       incoming.resolve({socket, binding});
     };
     const route = phone ? "phone" : "pair";
-    const server = phone ? createLocalServer(accept) : createServer({ ...secure, pskCallback: (_, name) =>
-      active() && name === identity ? details.key : null }, accept);
+    const server = phone ? createLocalServer(accept) : createServer({ ...secure, pskCallback: (socket, name) => {
+      if (!active() || name !== identity) return null;
+      authenticated.set(socket, details);
+      return details.key;
+    } }, accept);
     server.maxConnections = 12;
     server.on("connection", socket => {
       sockets.add(socket);
@@ -208,20 +215,37 @@ export function hostInternet(signal, ready, connected, { phone = false } = {}) {
       signal.removeEventListener("abort", cancel);
       const ended = tunnel.closed.then(() => null, () => null);
       signal.throwIfAborted();
-      const time = Math.floor((Date.now() + lifetime) / 1000).toString(36);
       const hostname = new URL(tunnel.urls[route]).hostname;
-      if (phone) details = phoneInvitation(hostname, tunnel.tunnel.certificate, time);
-      else {
-        const invite = ["TR2", randomBytes(32).toString("base64url"), time, hostname].join("|");
-        details = { ...parseInternet(invite), invite };
-      }
-      ready(details.invite, details.expiry);
+      const checkRenewal = () => {
+        if (accepted || signal.aborted) return;
+        try {
+          const remaining = Math.min(details.expiry - Date.now(), renewalDeadline - performance.now());
+          if (remaining <= 0) publishInvitation();
+          else renewalTimer = setTimeout(checkRenewal, Math.min(1000, Math.ceil(remaining)));
+        } catch { stopped.resolve(null); }
+      };
+      const publishInvitation = () => {
+        if (accepted || signal.aborted) return;
+        // A handshake carrying the previous invitation must not cross a renewal.
+        for (const socket of sockets) socket.destroy();
+        const time = Math.floor((Date.now() + lifetime) / 1000).toString(36);
+        if (phone) details = phoneInvitation(hostname, tunnel.tunnel.certificate, time);
+        else {
+          const invite = ["TR2", randomBytes(32).toString("base64url"), time, hostname].join("|");
+          details = { ...parseInternet(invite), invite };
+        }
+        renewalDeadline = performance.now() + details.expiry - Date.now();
+        ready(details.invite, details.expiry);
+        if (renew) checkRenewal();
+      };
+      publishInvitation();
       const link = await Promise.race([incoming.promise, stopped.promise, ended]);
       if (!link) throw new Error("Internet route closed");
       const selected = await selectRoute(link.socket, phone, signal, startPeer, link.binding);
       connected(selected);
       if (selected.transport === "relay") await Promise.race([stopped.promise, ended]);
     } finally {
+      clearTimeout(renewalTimer);
       signal.removeEventListener("abort", cancel);
       signal.removeEventListener("abort", stop);
       for (const socket of sockets) socket.destroy();

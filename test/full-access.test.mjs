@@ -13,7 +13,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { notebookStream } from "../src/notebook.mjs";
 import { RemoteDesktopClient, RemoteDesktopHost } from "../src/remote-desktop.mjs";
 import { startFullDesktop } from "../src/full-access.mjs";
-import { isShortCode, openInvite, sealInvite } from "../src/short-code.mjs";
+import { isShortCode, openInvite, publishShortCode, resolveShortCode, sealInvite } from "../src/short-code.mjs";
 
 const cli = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
 
@@ -294,6 +294,25 @@ test("short code seals and opens TR2 invitations with AES-GCM", () => {
   assert.equal(openInvite(sealed, "482917", 123456), sample);
   assert.equal(openInvite(sealed, "482918", 123456), null);
   assert.equal(openInvite(sealed, "482917", 123457), null);
+});
+
+test("short code renewal uses a different code and ignores expired cached invitations", async t => {
+  const now = Date.now();
+  const bucket = Math.floor(now / 300000);
+  const code = "482917";
+  const ticket = expiry => `TR2|JBVPOZ9HatjWMwvwyVAwVy-MS9XEswxJp38CFPmVTZc|${Math.floor(expiry / 1000).toString(36)}|pair.test123.opentunnel.xyz`;
+  const expired = ticket(now - 1000), fresh = ticket(now + 60000);
+  const message = invite => JSON.stringify({ event: "message", message: sealInvite(invite, code, bucket) });
+  let cached = [message(fresh), message(expired)].join("\n");
+  t.mock.method(globalThis, "fetch", async (_, options) => new Response(options.method === "POST" ? "ok" : cached));
+  assert.equal(await resolveShortCode(code), fresh);
+  cached = message(expired);
+  await assert.rejects(resolveShortCode(code), /срок его действия истёк/);
+  const used = new Set([code]);
+  const next = await publishShortCode(fresh, undefined, used);
+  assert.notEqual(next, code);
+  assert.ok(used.has(next));
+  assert.notEqual(await publishShortCode(fresh, undefined, used), next);
 });
 
 test("attended pairing in full mode negotiates desktop stream and unrestricted MCP over WebRTC", {

@@ -41,8 +41,13 @@ export function openInvite(payload, code, bucket) {
   }
 }
 
-export async function publishShortCode(invite, signal) {
-  const code = String(randomInt(0, 1000000)).padStart(6, "0");
+export async function publishShortCode(invite, signal, usedCodes) {
+  if (usedCodes?.size >= 1000000) throw new Error("Коды приглашений исчерпаны.");
+  let code;
+  do {
+    code = String(randomInt(0, 1000000)).padStart(6, "0");
+  } while (usedCodes?.has(code));
+  usedCodes?.add(code);
   const bucket = Math.floor(Date.now() / BUCKET_MS);
   const { topic } = derive(code, bucket);
   const body = sealInvite(invite, code, bucket);
@@ -75,7 +80,10 @@ export async function resolveShortCode(rawCode, signal) {
       try { msg = JSON.parse(line); } catch { continue; }
       if (msg?.event !== "message" || typeof msg.message !== "string") continue;
       const invite = openInvite(msg.message, code, bucket);
-      if (invite && (invite.startsWith("TR2|") || invite.startsWith("TR1|"))) return invite;
+      if (!invite) continue;
+      const [version, , time] = invite.split("|");
+      if ((version === "TR2" || version === "TR1") && /^[0-9a-z]{6,9}$/.test(time ?? "") &&
+          parseInt(time, 36) * 1000 > Date.now()) return invite;
     }
   }
   throw new Error("Код не найден или срок его действия истёк.");

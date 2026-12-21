@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { invitation, parseInvitation } from "../src/pairing.mjs";
+import { invitation, PairSession, parseInvitation } from "../src/pairing.mjs";
 import { createSignalServer } from "../src/signal-server.mjs";
 import { createPairKey, readPairKey } from "../src/rtc-signal.mjs";
 import { grant } from "../src/signal-protocol.mjs";
@@ -28,6 +28,19 @@ test("invitations use fresh keys, expire and reject malformed routes", () => {
     invitation("https://x:y@server.test"), invitation("https://server.test/path")]) {
     assert.throws(() => parseInvitation(data));
   }
+});
+
+test("the host rejects a channel after the invitation deadline even before its timer runs", t => {
+  const states = [];
+  const pair = new PairSession(message => states.push(message.state));
+  const expiry = Date.now() + 1000;
+  pair.setInvitationExpiry(expiry);
+  t.mock.method(Date, "now", () => expiry);
+  let killed = false;
+  pair.attach({ kill() { killed = true; } }, "{}", "{}");
+  assert.equal(killed, true);
+  assert.equal(pair.closed, true);
+  assert.deepEqual(states, ["expired"]);
 });
 
 for (const full of [false, true]) test("workspace pairing exposes the private chat API without the paired MCP adapter " + (full ? "(full)" : "(read only)"), {
