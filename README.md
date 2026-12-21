@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://github.com/Lotargo/Tunnel-Remote/releases/latest/download/Tunnel-Remote-Setup-windows-x64.exe"><strong>Установщик Windows x64</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/tunnel-remote-v0.29.0-win-x64.zip"><strong>Портативная версия (0.29.0)</strong></a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.1/tunnel-remote-v0.29.1-win-x64.zip"><strong>Портативная версия (0.29.1)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelWorkspace-v0.3.2.apk"><strong>Tunnel Workspace для Android (0.3.2)</strong></a>
   &nbsp;·&nbsp;
