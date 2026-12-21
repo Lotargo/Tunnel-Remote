@@ -2,14 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 test(
-  "saved devices: first approval, restart, reverse reconnect, ask, revoke and temporary access",
+  "saved devices: approval, restart, reverse reconnect, revocation and password pairing",
   {
     skip: process.env.TR_RTC_TEST !== "1",
     // Cold starts of the packaged application can be slow on nested Windows guests.
@@ -34,21 +36,22 @@ test(
     async function panel(name) {
       const home = join(dir, name);
       await mkdir(home, { recursive: true });
+      const env = {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        LOCALAPPDATA: home,
+        TUNNEL_REMOTE_DATA_DIR: home,
+        TR_RTC_LOOPBACK_ONLY: "1",
+        TR_DEVICES_LAN_ONLY: "1",
+      };
       const p = spawn(
         process.env.TR_EXE || process.execPath,
         [...(process.env.TR_EXE ? [] : [resolve("src/cli.mjs")]), "panel-engine"],
         {
           windowsHide: true,
           stdio: ["pipe", "pipe", "inherit"],
-          env: {
-            ...process.env,
-            HOME: home,
-            USERPROFILE: home,
-            LOCALAPPDATA: home,
-            TUNNEL_REMOTE_DATA_DIR: home,
-            TR_RTC_LOOPBACK_ONLY: "1",
-            TR_DEVICES_LAN_ONLY: "1",
-          },
+          env,
         },
       );
       clients.push(p);
@@ -83,7 +86,7 @@ test(
       };
       const send = (action, fields) => p.stdin.write(JSON.stringify({ action, ...fields }) + "\n");
       const cmd = (op, fields, preset) => send("devices", { command: { op, ...fields }, preset });
-      await next("ready");
+      const { mcp } = await next("ready");
       cmd("open");
       await wait(() => book);
       return {
@@ -94,6 +97,18 @@ test(
         send,
         cmd,
         wait,
+        async readAndDisconnect(path) {
+          const adapter = new Client({ name: "password-pairing-test", version: "1" });
+          try {
+            await adapter.connect(new StdioClientTransport({ ...mcp, env, stderr: "ignore" }));
+            const result = await adapter.callTool({ name: "remote_read", arguments: { path } });
+            assert.ok(!result.isError);
+            send("stop");
+            return JSON.parse(result.content[0].text).text;
+          } finally {
+            await adapter.close();
+          }
+        },
         interrupt: async () => {
           p.kill();
           await once(p, "close");
@@ -177,5 +192,35 @@ test(
     assert.equal(client.book.contacts.length, 0);
     client.send("stop");
     await closed();
+
+    const secondFolder = join(dir, "second-project");
+    await mkdir(secondFolder);
+    await writeFile(join(folder, "location.txt"), "first device");
+    await writeFile(join(secondFolder, "location.txt"), "second device");
+    const password = "permanent-pairing-test-password";
+    host.cmd("password", { password }, { action: "host", folder, bind: "127.0.0.1" });
+    await host.wait(() => host.book.passwordPairing);
+    client.cmd("pair", { id, password }, { action: "host", folder: secondFolder, bind: "127.0.0.1" });
+    await Promise.all([
+      host.wait(() => !host.book.pending && host.book.contacts[0]?.id === peer),
+      client.wait(() => !client.book.pending && client.book.contacts[0]?.id === id),
+    ]);
+    t.diagnostic("Password pairing completed without a session or confirmation");
+    await Promise.all([host.close(), client.close()]);
+    host = await panel("host");
+    client = await panel("client");
+    assert.equal(host.book.contacts[0].id, peer);
+    assert.equal(client.book.contacts[0].id, id);
+    for (const [operator, target, text] of [[host, client, "second device"], [client, host, "first device"]]) {
+      operator.cmd("connect", { id: target.book.id });
+      assert.equal((await operator.next("starting")).savedRole, "client");
+      assert.equal((await target.next("starting")).savedRole, "host");
+      await Promise.all([operator.next("waiting"), target.next("waiting")]);
+      await Promise.all([operator.next("connected"), target.next("connected")]);
+      assert.equal(await operator.readAndDisconnect("location.txt"), text);
+      await operator.next("streaming");
+      await closed();
+    }
+    t.diagnostic("Both devices read the other PC's granted folder after restarting, without a password or confirmation");
   },
 );

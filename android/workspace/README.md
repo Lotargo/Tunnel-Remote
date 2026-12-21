@@ -4,9 +4,9 @@
 
 ## Первый запуск
 
-Для [адресной книги](../../docs/devices.md) и повторного входа без пароля установите Tunnel Workspace 0.3.2 и [Tunnel Remote для Windows](https://github.com/Lotargo/Tunnel-Remote/releases/latest/download/Tunnel-Remote-Setup-windows-x64.exe). Подключение по разовому приглашению также доступно.
+Для [адресной книги и сопряжения по постоянному паролю](../../docs/devices.md) установите Tunnel Workspace 0.4.0 и [Tunnel Remote для Windows 0.30.0 или новее](https://github.com/Lotargo/Tunnel-Remote/releases/latest/download/Tunnel-Remote-Setup-windows-x64.exe). Подключение по разовому приглашению также доступно.
 
-1. Установите [Tunnel Workspace 0.3.2](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelWorkspace-v0.3.2.apk). При первом запуске появится проект `hello-android` с примером и тестом.
+1. Установите [Tunnel Workspace 0.4.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/TunnelWorkspace-v0.4.0.apk). При первом запуске появится проект `hello-android` с примером и тестом.
 2. Откройте «Файлы» и измените `sum.mjs`, затем запустите `node --test` из «Консоли». Эти действия работают без ПК.
 3. Для нового проекта нажмите «+». Приложение создаёт папку и Git-репозиторий с веткой `main`. Для клонирования существующего репозитория запустите в консоли `git clone https://… ../my-project` с реальным URL, затем перезапустите приложение и выберите `my-project`.
 4. Укажите имя и почту для коммитов командами `git config user.name "Имя"` и `git config user.email "mail@example.org"`. Они действуют в текущем репозитории. Учётные данные Git с ПК не переносятся.
@@ -48,7 +48,7 @@ node android/build.mjs workspace
 
 Результат находится в `.local/android/TunnelWorkspace.apk`. Ключ для обновлений хранится отдельно в каталоге AndroidLab. Храните его вместе с файлом пароля в защищённом месте.
 
-Для нативных программ используются бинарные пакеты [Termux](https://packages.termux.dev/apt/termux-main/) для Android. Версии и SHA-256 зафиксированы в [runtime-lock.json](runtime-lock.json). Исходники и рецепты сборки доступны в [termux-packages](https://github.com/termux/termux-packages). Архивы кешируются в `.local/android/runtime`. Библиотеки и исполняемые файлы устанавливает пакетный менеджер Android. Тексты лицензий из пакетов включены в `assets/licenses`. В [архиве исходников Android](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelWorkspace-v0.3.2-sources.zip) собраны исходники Git, libiconv и Zstandard, рецепты сборки Termux и патчи для этой версии.
+Для нативных программ используются бинарные пакеты [Termux](https://packages.termux.dev/apt/termux-main/) для Android. Версии и SHA-256 зафиксированы в [runtime-lock.json](runtime-lock.json). Исходники и рецепты сборки доступны в [termux-packages](https://github.com/termux/termux-packages). Архивы кешируются в `.local/android/runtime`. Библиотеки и исполняемые файлы устанавливает пакетный менеджер Android. Тексты лицензий из пакетов включены в `assets/licenses`. В [архиве исходников Android](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/TunnelWorkspace-v0.4.0-sources.zip) собраны исходники Git, libiconv и Zstandard, рецепты сборки Termux и патчи для этой версии.
 
 ## Проверка на отдельном эмуляторе
 
@@ -66,6 +66,6 @@ pwsh -NoProfile -File android/lab/lab.ps1 stop -Workspace
 
 ### Проверка фонового соединения
 
-На запущенном Workspace34 с установленной сборкой 0.3.2 разрешите уведомления. Откройте стартовый экран и выберите «Только чтение». Для проверки нужны интернет и тестовый эмулятор без PIN. Из корня репозитория запустите в Windows команду `node android/lab/check-workspace-background.mjs`. Чтобы проверить собранный клиент Windows, передайте путь к `tunnel-remote.exe` первым аргументом.
+На запущенном Workspace34 с установленной сборкой 0.4.0 разрешите уведомления. Откройте стартовый экран и выберите «Только чтение». Для проверки нужны интернет и тестовый эмулятор без PIN. Из корня репозитория запустите в Windows команду `node android/lab/check-workspace-background.mjs`. Чтобы проверить собранный клиент Windows, передайте путь к `tunnel-remote.exe` первым аргументом.
 
 Сценарий использует временный профиль Windows и одноразовое приглашение. Он сверяет коды, сворачивает приложение, блокирует экран на 30 секунд, возвращается через уведомление и смахивает карточку из списка недавних. Затем проверяет повторное открытие чата с прежним процессом, завершение сеанса из уведомления и освобождение блокировки сна. Модели не вызываются.

@@ -171,15 +171,18 @@ $("devices").onclick=()=>{
   show("book");
   settingsDirty=false;
   $("grantScope").textContent=$("projects").value+" · "+($("full").checked?"Файлы и команды":"Только чтение")+
-    ". Обладатель пароля сможет подключаться с этими правами, пока приложение открыто.";
+    ". Постоянный пароль позволяет сохранить доверенную связь с этими правами.";
   deviceCommand("visible",{visible:true});
 };
 $("bookBack").onclick=goBack;
 $("refreshBook").onclick=()=>deviceCommand("refresh");
 $("cancelLink").onclick=()=>deviceCommand("cancel");
+$("isTemp").onchange=()=>{ $("pairPassword").disabled=$("isTemp").checked; };
 $("loginForm").onsubmit=e=>{
   e.preventDefault();
-  deviceCommand("login",{id:$("peerId").value.replace(/\s/g,""),password:$("peerPassword").value,temporary:$("isTemp").checked});
+  const temporary=$("isTemp").checked;
+  const op=!temporary && e.submitter!==$("loginOnce")?"pair":"login";
+  deviceCommand(op,{id:$("peerId").value.replace(/\s/g,""),password:$("peerPassword").value,temporary});
   $("peerPassword").value="";
 };
 $("settingsForm").oninput=()=>{ settingsDirty=true; };
@@ -191,6 +194,7 @@ $("settingsForm").onsubmit=e=>{
 $("passwordForm").onsubmit=e=>{
   e.preventDefault(); deviceCommand("password",{password:$("ownPassword").value}); $("ownPassword").value="";
 };
+$("passwordPairing").onchange=()=>deviceCommand("passwordPairing",{enabled:$("passwordPairing").checked});
 $("makeTemp").onclick=()=>deviceCommand("temp");
 for (const op of ["clearPassword","clearTemp"]) $(op).onclick=()=>deviceCommand(op);
 function renderBook(book) {
@@ -202,6 +206,8 @@ function renderBook(book) {
   $("passwordScope").textContent=(book.permanent?"Постоянный пароль · "+book.permission:"Постоянный пароль не задан")+
     (book.temporary?"\nРазовый · "+book.temporaryScope+" · до "+date(book.temporary):"");
   $("clearPassword").hidden=!book.permanent;
+  $("passwordPairingLabel").hidden=!book.permanent;
+  $("passwordPairing").checked=book.passwordPairing;
   $("clearTemp").hidden=!book.temporary;
   if (book.code) {
     $("tempCode").textContent=book.code+" · Скопировать";
@@ -226,6 +232,6 @@ function renderBook(book) {
     tile.append(name,info,open,forget);
     return tile;
   }));
-  if (!book.contacts.length) $("contacts").textContent="Чтобы сохранить ПК, запросите доверие на нём при первом подключении и подтвердите на телефоне.";
+  if (!book.contacts.length) $("contacts").textContent="Добавьте ПК по ID и постоянному паролю или сохраните связь при подключении по приглашению.";
   $("deviceLog").textContent=book.history.map(e=>date(e.time)+" · "+e.id+"\n"+e.event).join("\n\n") || "Пока нет подключений";
 }

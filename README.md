@@ -18,9 +18,9 @@
 <p align="center">
   <a href="https://github.com/Lotargo/Tunnel-Remote/releases/latest/download/Tunnel-Remote-Setup-windows-x64.exe"><strong>Установщик Windows x64</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.1/tunnel-remote-v0.29.1-win-x64.zip"><strong>Портативная версия (0.29.1)</strong></a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/tunnel-remote-v0.30.0-win-x64.zip"><strong>Портативная версия (0.30.0)</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelWorkspace-v0.3.2.apk"><strong>Tunnel Workspace для Android (0.3.2)</strong></a>
+  <a href="https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/TunnelWorkspace-v0.4.0.apk"><strong>Tunnel Workspace для Android (0.4.0)</strong></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Lotargo/Tunnel-Remote/releases/latest">SHA-256 и все файлы</a>
 </p>
@@ -40,7 +40,7 @@
 
 ## Быстрый старт
 
-В Tunnel Remote 0.28.0 для Windows и Tunnel Workspace 0.3.1 для Android появился раздел [«Мои устройства»](docs/devices.md). Сохраните доверенную пару для повторного входа, проверьте статус или задайте пароль. На Android активное соединение [работает в фоне](android/workspace/README.md#работа-в-фоне).
+В разделе [«Мои устройства»](docs/devices.md) можно проверить статусы, сохранить доверенную пару при подключении по приглашению или выполнить сопряжение по ID и постоянному паролю. Сопряжение по паролю доступно начиная с Tunnel Remote 0.30.0 и Tunnel Workspace 0.4.0. На Android активное соединение [работает в фоне](android/workspace/README.md#работа-в-фоне).
 
 ### Подключить два ПК
 
@@ -53,8 +53,8 @@
 
 ### Выбрать приложение для Android
 
-- **[Tunnel Assistant](android/assistant/README.md)** · [Скачать APK 0.9.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelAssistant-v0.9.0.apk). Продолжайте с телефона чат, начатый на ПК, и обменивайтесь файлами. Команды проекта выполняются на ПК. Для действий на телефоне агент использует `android_request`.
-- **[Tunnel Workspace](android/workspace/README.md)** · [Скачать APK 0.3.2](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.29.0/TunnelWorkspace-v0.3.2.apk). Предварительная версия для Android 10 и новее (ARM64 и x86-64). Пишите код, запускайте тесты и делайте коммиты на самом телефоне. Агент подключается через туннель и использует авторизацию на ПК.
+- **[Tunnel Assistant](android/assistant/README.md)** · [Скачать APK 0.9.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/TunnelAssistant-v0.9.0.apk). Продолжайте с телефона чат, начатый на ПК, и обменивайтесь файлами. Команды проекта выполняются на ПК. Для действий на телефоне агент использует `android_request`.
+- **[Tunnel Workspace](android/workspace/README.md)** · [Скачать APK 0.4.0](https://github.com/Lotargo/Tunnel-Remote/releases/download/v0.30.0/TunnelWorkspace-v0.4.0.apk). Предварительная версия для Android 10 и новее (ARM64 и x86-64). Пишите код, запускайте тесты и делайте коммиты на самом телефоне. Агент подключается через туннель и использует авторизацию на ПК.
 
 ## Возможности
 

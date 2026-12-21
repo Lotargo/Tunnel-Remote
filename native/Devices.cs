@@ -34,6 +34,7 @@ internal sealed partial class App
         public bool local {get;set;}
         public bool pending {get;set;}
         public bool permanent {get;set;}
+        public bool passwordPairing {get;set;}
         public long temporary {get;set;}
         public string code {get;set;}
         public string permission {get;set;}
@@ -49,7 +50,7 @@ internal sealed partial class App
     PasswordBox peerPassword, ownPassword;
     Button myId, tempCode, cancelLink, clearPassword, clearTemp;
     StackPanel deviceRows;
-    CheckBox enabledDevices, askDevice, notifyDevice, retryDevice, tempLogin, startupDevice;
+    CheckBox enabledDevices, askDevice, notifyDevice, retryDevice, tempLogin, startupDevice, passwordPairing;
     string ownId, oneTime;
     const string StartupPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string StartupValue = "Tunnel Remote";
@@ -91,7 +92,7 @@ internal sealed partial class App
     }
     CheckBox DeviceSwitch(Panel panel, string label)
     {
-        var check = new CheckBox { Content = label, Margin = new Thickness(0,6,0,6) };
+        var check = new CheckBox { Content = new TextBlock { Text=label, TextWrapping=TextWrapping.Wrap }, Margin = new Thickness(0,6,0,6) };
         check.SetResourceReference(Control.ForegroundProperty,"Secondary");
         panel.Children.Add(check);
         return check;
@@ -100,7 +101,7 @@ internal sealed partial class App
     {
         Send(new { action = "devices", command });
     }
-    void DeviceAccess(object command, bool incomingAccess)
+    void DeviceAccess(object command, string confirmation = null)
     {
         if (running || phone || (serving && IsServer)) {
             deviceInfo.Text = "Завершите сеанс. Выберите локальную сеть или интернет."; return;
@@ -118,7 +119,7 @@ internal sealed partial class App
             if (!IsInternet) preset["bind"]=network.SelectedItem.ToString();
             if (workspaceMode.IsChecked==true) scope+=" · ИИ";
         }
-        if (incomingAccess && MessageBox.Show(window,scope+"\n\nРазрешить вход по паролю с этими правами, пока Tunnel Remote запущен?",
+        if (confirmation!=null && MessageBox.Show(window,scope+"\n\n"+confirmation,
             "Доступ по паролю",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
         Send(new { action="devices",command,preset });
     }
@@ -143,8 +144,14 @@ internal sealed partial class App
         peerId=DeviceField(login,"ID устройства",16);
         peerPassword=SecretField(login,"Пароль устройства");
         tempLogin=DeviceSwitch(login,"Временный пароль");
-        DeviceButton(login,"Подключиться",delegate {
-            DeviceAccess(new {op="login",id=peerId.Text.Replace(" ",""),password=peerPassword.Password,temporary=tempLogin.IsChecked==true},false);
+        DeviceText(login,"Для взаимного доступа к ПК выберите «Хост» в обычном режиме и права на каждом компьютере. Для рабочей области используйте роли «Хост» и «Клиент».");
+        var pairButton=DeviceButton(login,"Сопрячь и сохранить",delegate {
+            DeviceAccess(new {op="pair",id=peerId.Text.Replace(" ",""),password=peerPassword.Password});
+            peerPassword.Clear();
+        });
+        tempLogin.Click += delegate {pairButton.IsEnabled=tempLogin.IsChecked!=true;};
+        DeviceButton(login,"Войти на один сеанс",delegate {
+            DeviceAccess(new {op="login",id=peerId.Text.Replace(" ",""),password=peerPassword.Password,temporary=tempLogin.IsChecked==true});
             peerPassword.Clear();
         });
         var passwords=DeviceGroup(panel,"Доступ по паролю");
@@ -152,11 +159,16 @@ internal sealed partial class App
         permission=DeviceText(passwords,"");
         ownPassword=SecretField(passwords,"Новый пароль от 12 символов");
         DeviceButton(passwords,"Задать постоянный пароль",delegate {
-            DeviceAccess(new {op="password",password=ownPassword.Password},true);
+            DeviceAccess(new {op="password",password=ownPassword.Password},
+                "Разрешить вход и сохранение доверенных устройств с этими правами по постоянному паролю?");
             ownPassword.Clear();
         });
+        passwordPairing=DeviceSwitch(passwords,"Разрешать сопряжение по постоянному паролю");
+        passwordPairing.Click += delegate {DeviceCommand(new {op="passwordPairing",enabled=passwordPairing.IsChecked==true});};
+        Show(passwordPairing,false);
         clearPassword=DeviceButton(passwords,"Отключить постоянный пароль",delegate {DeviceCommand(new {op="clearPassword"});});
-        DeviceButton(passwords,"Разовый пароль на 10 минут",delegate {DeviceAccess(new {op="temp"},true);});
+        DeviceButton(passwords,"Разовый пароль на 10 минут",delegate {DeviceAccess(new {op="temp"},
+            "Разрешить вход по временному паролю с этими правами, пока Tunnel Remote запущен?");});
         tempCode=DeviceButton(passwords,"",delegate {if(oneTime!=null) CopyText(oneTime);});
         clearTemp=DeviceButton(passwords,"Отозвать разовый пароль",delegate {DeviceCommand(new {op="clearTemp"});});
         Show(tempCode,false);Show(clearTemp,false);
@@ -203,6 +215,8 @@ internal sealed partial class App
         permission.Text=d.permanent?"Постоянный пароль · "+d.permission:"Постоянный пароль не задан";
         if (d.temporary>0) permission.Text+="\nРазовый · "+d.temporaryScope+" · до "+When(d.temporary);
         Show(clearPassword,d.permanent);
+        Show(passwordPairing,d.permanent);
+        passwordPairing.IsChecked=d.passwordPairing;
         if (d.code!=null) oneTime=d.code;
         if (d.temporary==0) oneTime=null;
         Show(tempCode,oneTime!=null);
@@ -210,7 +224,7 @@ internal sealed partial class App
         tempCode.Content=oneTime+" · Копировать";
         Show(cancelLink,d.pending && !running);
         deviceRows.Children.Clear();
-        if (d.contacts.Length==0) DeviceText(deviceRows,"Для сохранения связи отметьте её на клиенте и подтвердите доверие на хосте.");
+        if (d.contacts.Length==0) DeviceText(deviceRows,"Добавьте устройство по ID и постоянному паролю или сохраните связь при подключении по приглашению.");
         foreach (var item in d.contacts) {
             var row=item;
             var title=DeviceText(deviceRows,row.name+" · "+row.status);

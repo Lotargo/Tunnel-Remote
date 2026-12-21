@@ -7,6 +7,7 @@ import * as opaque from "@serenity-kit/opaque";
 import { DeviceNetwork } from "./device-network.mjs";
 
 const idPattern = /^\d{12}$/;
+const keyPattern = /^[\w-]{43}$/;
 const device = z.strictObject({
   id: z.string().regex(idPattern),
   name: z
@@ -21,9 +22,25 @@ const random = () => randomBytes(32).toString("base64url");
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const mode = (p) => [p.action, !!p.workspace].join("/");
 const opposite = (p) => mode({ ...p, action: p.action === "host" ? "client" : "host" });
-const keyOf = (session) =>
-  createHash("sha256").update("tr-devices-password-v1").update(session).digest("base64url");
+const keyOf = (session, kind) =>
+  createHash("sha256")
+    .update(kind === "pair" ? "tr-devices-pairing-v1" : "tr-devices-password-v1")
+    .update(session)
+    .digest("base64url");
 const life = 60000;
+const pairErrors = {
+  disabled: "Нужно разрешить сопряжение по постоянному паролю на устройстве с паролем",
+  ask: "Для сопряжения по паролю отключите обязательное ручное подтверждение на обоих устройствах",
+  role: "Выберите совместимые роли и режим. Для взаимного доступа к ПК выберите «Хост» в обычном режиме на обоих ПК",
+  grant: "Проверьте выбранные права и сохранённый проект или профиль",
+  storage: "Не удалось сохранить доверенное устройство. Повторите сопряжение",
+};
+
+function mutualAccess(preset, peerRole) {
+  if (peerRole === opposite(preset)) return false;
+  // Two independently authorized desktop host grants allow either PC to initiate as a client.
+  if (mode(preset) === "host/false" && peerRole === "host/false") return true;
+}
 
 function crypt(key, meta, payload, open = false) {
   const raw = open ? Buffer.from(payload, "base64url") : null;
@@ -52,6 +69,19 @@ export function grant(options) {
   } else if (options.full === true) result.full = true;
   else throw Error();
   return result;
+}
+function sameGrant(preset) {
+  return (
+    JSON.stringify(grant(preset)) === JSON.stringify(preset) &&
+    (!preset.project || preset.project === realpathSync(process.cwd()))
+  );
+}
+function grantAvailable(preset) {
+  try {
+    return sameGrant(preset);
+  } catch {
+    return false;
+  }
 }
 function description(p) {
   if (!p) return "";
@@ -118,9 +148,9 @@ export class Devices {
     if (this.data.enabled) this.listen();
     this.show();
   }
-  save() {
+  save(data = this.data) {
     const temp = this.file + "." + randomUUID();
-    writeFileSync(temp, JSON.stringify(this.data), { mode: 0o600, flag: "wx" });
+    writeFileSync(temp, JSON.stringify(data), { mode: 0o600, flag: "wx" });
     renameSync(temp, this.file);
   }
   log(id, event) {
@@ -143,7 +173,7 @@ export class Devices {
   show(info, extra = {}) {
     if (!this.data || this.closed) return;
     const d = this.data;
-    const rows = Object.values(d.contacts).map(({ peer, preset, last }) => {
+    const rows = Object.values(d.contacts).map(({ peer, preset, last, mutual }) => {
       const current = this.live.get(peer.id);
       const state =
         this.link?.id === peer.id
@@ -161,7 +191,7 @@ export class Devices {
         ...peer,
         status: state,
         last: current?.time || last || 0,
-        access: description(preset),
+        access: (mutual ? "Взаимный доступ · Права на этом ПК · " : "") + description(preset),
         agents: current?.agents || [],
       };
     });
@@ -176,6 +206,7 @@ export class Devices {
         online: !!this.net?.connected,
         local: !!this.net?.local,
         permanent: !!d.password,
+        passwordPairing: d.password?.pairing === true,
         temporaryScope: description(this.temp?.preset),
         permission: description(d.password?.preset),
         temporary: this.temp?.expires || 0,
@@ -206,6 +237,9 @@ export class Devices {
         d.self = device.parse({ ...d.self, name: msg.name });
         for (const k of ["ask", "notify", "reconnect", "enabled"]) if (typeof msg[k] === "boolean") d[k] = msg[k];
         if (!d.reconnect) this.retry = null;
+        if (d.ask && this.link?.kind === "pair" && !this.link.enrollment?.saved) {
+          this.stop(pairErrors.ask);
+        }
         if (d.enabled) this.listen();
         else {
           this.stop();
@@ -219,12 +253,30 @@ export class Devices {
         return this.show("Настройки сохранены");
       }
       if (op === "cancel") {
+        if (this.link?.kind === "pair" && this.link.enrollment?.saved) {
+          this.tell(this.link.id, "revoked");
+          this.rollbackPair(this.link);
+        }
         this.stop();
         return this.show("Отключено");
       }
+      if (op === "passwordPairing") {
+        if (!d.password || typeof msg.enabled !== "boolean") throw Error();
+        const password = { ...d.password, pairing: msg.enabled };
+        this.save({ ...d, password });
+        d.password = password;
+        this.auth.clear();
+        const link = this.link;
+        if (!msg.enabled && link?.kind === "pair" && !link.initiator && !link.enrollment?.saved) this.stop();
+        return this.show(msg.enabled ? "Сопряжение по постоянному паролю разрешено" : "Сопряжение по паролю отключено");
+      }
       if (op === "clearPassword" || op === "clearTemp") {
         const kind = op === "clearTemp" ? "temp" : "password";
-        if (this.link?.kind === kind) this.stop();
+        const link = this.link;
+        if (
+          link?.kind === kind ||
+          (kind === "password" && link?.kind === "pair" && !link.initiator && !link.enrollment?.saved)
+        ) this.stop();
         if (kind === "temp") this.temp = null;
         else delete d.password;
         this.auth.clear();
@@ -239,7 +291,7 @@ export class Devices {
         const record = { preset, ...register(value, d.self.id) };
         this.auth.clear();
         if (op === "temp") this.temp = { ...record, expires: Date.now() + 600000 };
-        else d.password = record;
+        else d.password = { ...record, pairing: true };
         d.enabled = true;
         this.save();
         this.listen();
@@ -258,10 +310,15 @@ export class Devices {
       if (this.link || this.busy()) return this.show("Сначала завершите текущую сессию");
       this.retry = null;
       if (op === "connect" && entry && d.enabled) return this.dial(id, entry);
-      if (op === "login") {
+      if (op === "login" || op === "pair") {
         const preset = grant(options);
         const value = z.string().min(1).max(128).parse(password);
-        const kind = msg.temporary === true ? "temp" : "password";
+        const kind = op === "pair" ? "pair" : msg.temporary === true ? "temp" : "password";
+        if (kind === "pair") {
+          if (msg.temporary === true) return this.show("Для сопряжения нужен постоянный пароль");
+          if (d.ask) return this.show(pairErrors.ask);
+          if (!grantAvailable(preset)) return this.show(pairErrors.grant);
+        }
         const login = opaque.client.startLogin({ password: value });
         this.listen();
         const link = this.begin(id, randomUUID(), preset, null, kind, true);
@@ -275,12 +332,9 @@ export class Devices {
     }
   }
   remember(peer, key, options, sid, pair) {
-    const d = this.data;
-    peer = device.parse(peer);
-    if (peer.id === d.self.id || !/^[\w-]{43}$/.test(key) || !z.uuid().safeParse(sid).success) throw Error();
+    if (!z.uuid().safeParse(sid).success) throw Error();
     const preset = grant(options);
-    d.contacts[peer.id] = { peer, key, preset, last: Date.now() };
-    d.enabled = true;
+    this.saveContact(peer, key, preset);
     this.link = {
       id: peer.id,
       key,
@@ -291,9 +345,24 @@ export class Devices {
       initiator: options.action === "client",
       until: Date.now() + life,
     };
-    this.log(peer.id, "Сопряжение · " + description(preset));
     this.listen();
     this.show();
+  }
+  saveContact(peer, key, preset, mutual = false) {
+    const d = this.data;
+    peer = device.parse(peer);
+    if (peer.id === d.self.id || typeof key !== "string" || !keyPattern.test(key)) throw Error();
+    const now = Date.now();
+    const contact = { peer, key, preset, last: now, ...(mutual ? { mutual: true } : {}) };
+    const next = {
+      ...d,
+      enabled: true,
+      contacts: { ...d.contacts, [peer.id]: contact },
+      history: [{ id: peer.id, event: "Сопряжение · " + description(preset), time: now }, ...d.history.slice(0, 39)],
+    };
+    this.save(next);
+    Object.assign(d, next);
+    this.live.delete(peer.id);
   }
   transmit(to, type, sid, data, key, local = false) {
     const from = this.data.self.id,
@@ -326,8 +395,87 @@ export class Devices {
   }
   dial(id, entry) {
     this.listen();
-    const l = this.begin(id, randomUUID(), entry.preset, entry.key, "saved", true);
-    this.transmit(id, "knock", l.sid, { role: mode(entry.preset) }, entry.key);
+    const preset = entry.mutual ? { action: "client", workspace: false } : entry.preset;
+    const l = this.begin(id, randomUUID(), preset, entry.key, "saved", true);
+    this.transmit(id, "knock", l.sid, { role: mode(preset) }, entry.key);
+  }
+  sendPair(link, type, payload) {
+    link.pairPacket = { type, payload, next: Date.now() + 6000, retries: 0 };
+    this.transmit(link.id, type, link.sid, payload, link.key);
+  }
+  finishPair(link) {
+    this.link = null;
+    this.tell(link.id, "ping");
+    this.show("Устройство добавлено · " + this.data.contacts[link.id].peer.name);
+  }
+  rejectPair(link, reason) {
+    this.transmit(link.id, "deny", link.sid, { reason }, link.key);
+    this.stop(pairErrors[reason], false);
+  }
+  pairingPolicy(preset, incoming) {
+    const d = this.data;
+    if (incoming && (d.password?.pairing !== true || d.password.preset !== preset)) return "disabled";
+    if (d.ask) return "ask";
+    if (!grantAvailable(preset)) return "grant";
+  }
+  rollbackPair(link) {
+    const d = this.data;
+    const enrollment = link.enrollment;
+    if (!enrollment?.saved || d.contacts[link.id]?.key !== enrollment.key) return;
+    const contacts = { ...d.contacts };
+    if (enrollment.previous) contacts[link.id] = enrollment.previous;
+    else delete contacts[link.id];
+    const next = {
+      ...d,
+      contacts,
+      history: [{ id: link.id, event: "Сопряжение отменено", time: Date.now() }, ...d.history.slice(0, 39)],
+    };
+    this.save(next);
+    Object.assign(d, next);
+    this.live.delete(link.id);
+  }
+  pairStep(link, type, msg) {
+    const d = this.data;
+    if (link.enrollment?.saved) return;
+    const reason = this.pairingPolicy(link.preset, !link.initiator);
+    if (reason) return this.rejectPair(link, reason);
+    if (type === "pair-offer" && link.initiator && !link.enrollment) {
+      const peer = device.parse(msg.peer);
+      if (
+        peer.id !== link.id || typeof msg.key !== "string" || !keyPattern.test(msg.key) ||
+        typeof msg.challenge !== "string" || !keyPattern.test(msg.challenge)
+      ) return;
+      const mutual = mutualAccess(link.preset, msg.role);
+      if (mutual === undefined) return this.rejectPair(link, "role");
+      link.enrollment = { peer, mutual, key: msg.key, challenge: msg.challenge };
+      this.sendPair(link, "pair-ready", { peer: d.self, role: mode(link.preset), challenge: msg.challenge });
+      return;
+    }
+    const enrollment = link.enrollment;
+    if (!enrollment || msg.challenge !== enrollment.challenge) return;
+    if (type === "pair-ready" && !link.initiator) {
+      const peer = device.parse(msg.peer);
+      if (peer.id !== link.id) return;
+      const mutual = mutualAccess(link.preset, msg.role);
+      if (mutual === undefined) return this.rejectPair(link, "role");
+      enrollment.previous = d.contacts[link.id];
+      try {
+        this.saveContact(peer, enrollment.key, link.preset, mutual);
+      } catch {
+        return this.rejectPair(link, "storage");
+      }
+      enrollment.saved = true;
+      this.sendPair(link, "pair-saved", { challenge: enrollment.challenge });
+      return this.show("Устройство сохранено. Ждём завершения сопряжения");
+    }
+    if (type === "pair-saved" && link.initiator) {
+      try {
+        this.saveContact(enrollment.peer, enrollment.key, link.preset, enrollment.mutual);
+      } catch {
+        return this.rejectPair(link, "storage");
+      }
+      this.finishPair(link);
+    }
   }
   receive(packet, source) {
     try {
@@ -364,6 +512,13 @@ export class Devices {
         return;
       }
       if (source) this.net.routes.set(from, source);
+      // The new key also allows the initiator to resume immediately if the final status packet is lost.
+      if (
+        link?.kind === "pair" && link.id === from && link.enrollment?.saved && entry?.key === link.enrollment.key &&
+        (type === "knock" || (type === "status" && ["ping", "pong", "update"].includes(msg.op)))
+      ) {
+        this.finishPair(link);
+      }
       if (type === "status") {
         if (msg.op === "revoked") {
           if (matched || this.link?.id === from || this.retry?.id === from) this.stop();
@@ -396,7 +551,7 @@ export class Devices {
         return;
       }
       if (type === "knock") {
-        if (this.busy() || link || msg.role !== opposite(entry.preset)) {
+        if (this.busy() || this.link || msg.role !== opposite(entry.preset)) {
           this.transmit(from, "deny", sid, {}, key);
           return;
         }
@@ -412,8 +567,14 @@ export class Devices {
         return;
       }
       if (!matched) return;
+      if (link.kind === "pair" && (type === "deny" || type === "bye")) {
+        if (link.enrollment?.saved) this.rollbackPair(link);
+        const reason = type === "deny" && Object.hasOwn(pairErrors, msg.reason) ? pairErrors[msg.reason] : "Сопряжение отменено";
+        return this.stop(reason, false);
+      }
       if (type === "deny" || type === "bye")
         return this.stop(type === "deny" ? "Устройство занято или права изменены" : "Сеанс завершён", false);
+      if (link.kind === "pair") return this.pairStep(link, type, msg);
       if (type === "accept" && link.initiator && !link.accepted) {
         if (msg.role !== opposite(link.preset)) return this.stop("Роли устройств не совпадают");
         link.accepted = true;
@@ -445,15 +606,16 @@ export class Devices {
       const result = opaque.client.finishLogin({ ...link.login, loginResponse: data });
       delete link.login;
       if (!result) return this.stop("Проверьте пароль и тип доступа");
-      link.key = keyOf(result.sessionKey);
+      link.key = keyOf(result.sessionKey, link.kind);
       this.transmit(id, "finish", sid, result.finishLoginRequest);
       return;
     }
     if (!d.enabled || this.busy() || link) return;
     if (type === "login") {
       const { kind, request } = data;
-      const record =
-        kind === "password" ? d.password : kind === "temp" && this.temp?.expires > Date.now() ? this.temp : null;
+      let record;
+      if (kind === "password" || kind === "pair") record = d.password;
+      else if (kind === "temp" && this.temp?.expires > Date.now()) record = this.temp;
       if (!record || typeof request !== "string" || this.auth.has(sid) || this.attempts.length >= 6) return;
       this.attempts.push(Date.now());
       const { loginResponse, serverLoginState } = opaque.server.startLogin({
@@ -469,6 +631,7 @@ export class Devices {
       if (!state || state.id !== id || state.expires < Date.now() || typeof data !== "string") return;
       this.auth.delete(sid);
       if (state.kind === "temp" && (state.record !== this.temp || this.temp.expires <= Date.now())) return;
+      if (state.kind !== "temp" && state.record !== d.password) return;
       const result = opaque.server.finishLogin({
         serverLoginState: state.serverLoginState,
         finishLoginRequest: data,
@@ -476,7 +639,18 @@ export class Devices {
       if (!result) return;
       if (state.kind === "temp") this.temp = null;
       this.auth.clear();
-      const l = this.begin(id, sid, state.record.preset, keyOf(result.sessionKey), state.kind, false);
+      const key = keyOf(result.sessionKey, state.kind);
+      if (state.kind === "pair") {
+        const reason = this.pairingPolicy(state.record.preset, true);
+        if (reason) return this.transmit(id, "deny", sid, { reason }, key);
+        const l = this.begin(id, sid, state.record.preset, key, state.kind, false);
+        const enrollment = l.enrollment = { challenge: random(), key: random() };
+        this.sendPair(l, "pair-offer", {
+          peer: d.self, role: mode(l.preset), challenge: enrollment.challenge, key: enrollment.key,
+        });
+        return;
+      }
+      const l = this.begin(id, sid, state.record.preset, key, state.kind, false);
       l.challenge = random();
       this.transmit(id, "accept", sid, { role: mode(l.preset), challenge: l.challenge, ask: d.ask }, l.key);
     }
@@ -485,10 +659,7 @@ export class Devices {
     if (link.started || (link.preset.action === "client" && !invite)) return;
     try {
       const p = link.preset;
-      if (
-        JSON.stringify(grant(p)) !== JSON.stringify(p) ||
-        (p.project && p.project !== realpathSync(process.cwd()))
-      ) {
+      if (!sameGrant(p)) {
         return this.stop("Откройте сохранённый проект или выполните сопряжение заново");
       }
       link.started = true;
@@ -540,7 +711,10 @@ export class Devices {
     const link = this.link;
     if (notify && link?.key) this.transmit(link.id, "bye", link.sid, {}, link.key);
     if (link?.pair) link.pair.stop();
-    else if (link) this.ended(false);
+    else if (link?.kind === "pair") {
+      this.link = null;
+      this.refreshStatus();
+    } else if (link) this.ended(false);
     this.show(message);
   }
   tick() {
@@ -552,7 +726,21 @@ export class Devices {
       this.temp = null;
       this.show("Временный пароль истёк");
     }
+    const pairing = this.link?.kind === "pair" ? this.link : null;
+    if (pairing?.pairPacket && now < pairing.until && pairing.pairPacket.next <= now && pairing.pairPacket.retries < 3) {
+      const message = pairing.pairPacket;
+      message.next = now + 6000;
+      message.retries++;
+      this.transmit(pairing.id, message.type, pairing.sid, message.payload, pairing.key);
+      if (pairing.enrollment?.saved) this.tell(pairing.id, "ping");
+    }
     if (this.link && !this.link.connected && this.link.until < now) {
+      if (pairing?.enrollment?.saved) {
+        // The peer may have saved the contact before losing its last status packet.
+        this.link = null;
+        this.refreshStatus();
+        return this.show("Устройство сохранено. Проверьте связь на другом устройстве");
+      }
       const retry = this.retry;
       this.stop("Устройство не ответило. Проверьте доступ и сеть.");
       if (retry) {

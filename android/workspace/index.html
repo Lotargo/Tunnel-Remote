@@ -36,11 +36,13 @@
 <form id="loginForm"><input id="peerId" inputmode="numeric" placeholder="ID компьютера" maxlength="16" required>
 <input id="peerPassword" type="password" placeholder="Пароль" autocomplete="off" maxlength="128" required>
 <label><input id="isTemp" type="checkbox"> Временный пароль</label>
-<button class="primary">Подключиться</button></form></details>
+<button id="pairPassword" class="primary" type="submit">Сопрячь и сохранить</button>
+<button id="loginOnce" type="submit">Войти на один сеанс</button></form></details>
 <details><summary>Доступ к проекту по паролю</summary>
 <p id="grantScope"></p><p id="passwordScope"></p>
 <form id="passwordForm"><input id="ownPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="От 12 символов" required>
 <button>Задать постоянный пароль</button></form>
+<label id="passwordPairingLabel" hidden><input id="passwordPairing" type="checkbox"> Разрешать сопряжение по постоянному паролю</label>
 <button id="clearPassword">Отключить постоянный пароль</button>
 <button id="makeTemp">Одноразовый пароль на 10 минут</button>
 <button id="tempCode" hidden></button><button id="clearTemp" hidden>Отозвать временный пароль</button>
