@@ -21,6 +21,14 @@ const broker = new WorkspaceBroker({
   runtimes: {
     available: () => true,
     catalog: async provider => models[provider],
+    quota: async provider => ({ status: "ready", checkedAt: Date.now(), groups: provider === "codex"
+      ? [{ label: "Codex", windows: [{ label: "7 дней", remainingPercent: 66, resetAt: Date.now() + 600000 }] }]
+      : [
+        { label: "Gemini Models", windows: [{ label: "7 дней", remainingPercent: 91.2, resetAt: Date.now() + 600000 },
+          { label: "5 часов", remainingPercent: 83, resetAt: Date.now() + 120000 }] },
+        { label: "Claude and GPT models", windows: [{ label: "7 дней", remainingPercent: 95 },
+          { label: "5 часов", remainingPercent: 73, resetAt: Date.now() + 120000 }] },
+      ] }),
     open: async () => ({
       nativeId: "test", close: async () => {},
       review: async ({ input }) => JSON.stringify({ risk: JSON.parse(input).arguments.command === "publish fixture" ? "high" : "low", inScope: true, reason: "Команда опубликует изменения." }),
@@ -110,6 +118,14 @@ try {
   });
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector("#model-effort-btn").disabled);
+  await page.waitForFunction(() => document.querySelector("#quota-btn").textContent === "Лимит 66%");
+  await click("#quota-btn");
+  await el("#quota-details").getByText("91,2% осталось").waitFor();
+  assert.equal(await el("#quota-details").getByText("66% осталось").count(), 1);
+  assert.equal(await el("#quota-details progress").count(), 5);
+  assert.equal(await el(".settings-panels").evaluate(panel => panel.scrollHeight <= panel.clientHeight + 1), true);
+  await shot("account-quotas");
+  await click("#close-settings");
   await shot("welcome");
   await click("#model-effort-btn");
   assert.equal(await el("#effort-slider [role=radio]").count(), 5);

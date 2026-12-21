@@ -43,6 +43,7 @@ internal sealed partial class App : Forms.IWin32Window
     Notebook book;
     bool serving, running, quitting, dark;
     string config, state, workspaceUrl, selectedFolder = "", selectedProfile = "";
+    WorkspaceWindow workspaceWindow;
     long expiry;
 
     public class SessionRow
@@ -303,6 +304,7 @@ internal sealed partial class App : Forms.IWin32Window
 
     void CloseBook()
     {
+        if (workspaceWindow != null) { workspaceWindow.EndSession(); workspaceWindow = null; }
         workspaceUrl = null;
         Show(Get<Button>("OpenWorkspace"), false);
         ResetDesktop();
@@ -722,7 +724,10 @@ internal sealed partial class App : Forms.IWin32Window
         Uri url;
         if (!Uri.TryCreate(workspaceUrl, UriKind.Absolute, out url) || url.Scheme != "http" ||
             url.Host != "127.0.0.1" || url.Port <= 0 || url.AbsolutePath != "/" || String.IsNullOrEmpty(url.Fragment)) return;
-        try { Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
+        try {
+            if (workspaceWindow == null) workspaceWindow = new WorkspaceWindow(url) { Icon = window.Icon };
+            workspaceWindow.ShowWindow();
+        }
         catch { Warn("Не удалось открыть рабочую область."); }
     }
 
@@ -884,9 +889,13 @@ internal sealed partial class App : Forms.IWin32Window
             scope.Text = serving ? "Создавайте чаты и работайте с агентами на этом ПК." : "Чаты и инструменты привязаны к подтверждённому клиенту.";
             status.Text = "Закрытие соединения остановит рабочие операции.";
             Show(adapter, false);
-            workspaceUrl = m.workspaceUrl;
-            Show(Get<Button>("OpenWorkspace"), serving && !String.IsNullOrEmpty(workspaceUrl));
-            if (serving) OpenWorkspace();
+            bool newWorkspace = !String.IsNullOrEmpty(m.workspaceUrl) && workspaceUrl != m.workspaceUrl;
+            if (newWorkspace) {
+                if (workspaceWindow != null) { workspaceWindow.EndSession(); workspaceWindow = null; }
+                workspaceUrl = m.workspaceUrl;
+            }
+            Show(Get<Button>("OpenWorkspace"), !String.IsNullOrEmpty(workspaceUrl));
+            if (newWorkspace) OpenWorkspace();
             Show(scope, true);
             return;
         }

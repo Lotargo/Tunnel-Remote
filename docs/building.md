@@ -4,6 +4,8 @@
 
 Требования: **Node.js 26+**, **Go 1.26.3+**, штатный `tar.exe` и **.NET Framework 4.8** (`csc.exe`).
 
+Для сборки окна рабочей области автоматически загружается закреплённая версия WebView2 SDK с NuGet и проверяется её SHA-256. Библиотеки SDK включаются в портативный архив и установщик. Для запуска окна нужен установленный [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
 ```powershell
 npm ci
 npm run build:rtc

@@ -15,6 +15,7 @@ import { createAppContainer, probeAppContainer, compileWorkspaceLauncher } from 
 import { codexReviewer, completionReviewer } from "./agent-workspace-review.mjs";
 import { inferenceHandler } from "../scripts/agent-workspace-proxy.mjs";
 import { agyCatalog, openAgy } from "./agent-workspace-agy.mjs";
+import { AccountQuotas } from "./agent-workspace-quota.mjs";
 
 const exec = promisify(execFile);
 const image = "tunnel-remote-agent-workspace-acp:lab";
@@ -414,7 +415,9 @@ export class WorkspaceRuntimes {
     Object.assign(this, { directory, codex, auth, opencode });
     this.providerExe = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "AntigravityEngineProvider/agy-provider.exe");
     this.agyExe = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, "agy/bin/agy.exe");
+    this.quotas = new AccountQuotas(this);
   }
+  quota(provider, signal) { return this.quotas.read(provider, signal); }
   available(provider) {
     if (provider === "agy") return process.platform === "win32" && !!this.agyExe && existsSync(this.agyExe);
     if (provider === "codex") return process.platform === "win32" && !!this.codex && existsSync(this.codex) && existsSync(this.auth);

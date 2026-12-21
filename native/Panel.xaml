@@ -372,7 +372,7 @@
               <TextBlock x:Name="Scope" Style="{StaticResource Small}" Margin="0,12,0,0"/>
               <Button x:Name="OpenWorkspace" Visibility="Collapsed" Height="44" Margin="0,16,0,0"
                       Background="{DynamicResource Mint}" Foreground="{DynamicResource FmInk}" FontWeight="SemiBold"
-                      Content="Открыть рабочую область"/>
+                      Content="Открыть окно агента"/>
               <CheckBox x:Name="TrustPeer" Visibility="Collapsed" Margin="0,16,0,0" Foreground="{DynamicResource Strong}">
                 <TextBlock TextWrapping="Wrap" Text="Доверять этому устройству с выбранными правами и разрешить вход без пароля"/>
               </CheckBox>

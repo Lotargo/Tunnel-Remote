@@ -635,7 +635,7 @@ export function createShell({ state, select, newChat, settings, close, refresh, 
   $("menu-help").onclick = help;
 
   bindMenu("file-menu", () => [
-    ["Новое окно", () => window.open(location.href, "_blank", "noopener,noreferrer")],
+    ...(window.__tunnelRemoteDesktop ? [] : [["Новое окно", () => window.open(location.href, "_blank", "noopener,noreferrer")]]),
     ["Новый чат", newChat, "Ctrl+N"], ["Новый временный чат", null, "Ctrl+Shift+N"],
     ["Новый раздел…", newGroup], null,
     ["Найти чат", search, "Ctrl+K"], null,

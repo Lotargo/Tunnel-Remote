@@ -8,6 +8,7 @@ import packageInfo from "../package.json" with { type: "json" };
 import { loadViewerAssets } from "../src/viewer-assets.mjs";
 import { buildWindow } from "./build-window.mjs";
 import { buildApp } from "./build-app.mjs";
+import { webview2Libraries } from "./webview2.mjs";
 import { buildRtc, rtcNotices } from "./build-rtc.mjs";
 import { buildSignal } from "./build-signal.mjs";
 
@@ -98,6 +99,7 @@ try {
     "playwright-core " + packageInfo.dependencies["playwright-core"] +
       "\nSee runtime/playwright-core/LICENSE, NOTICE and ThirdPartyNotices.txt.",
     "Tunnel Sans (Inter) and Tunnel Mono (JetBrains Mono)\nSee runtime/fonts/inter-license.txt and mono-license.txt.",
+    "Microsoft Edge WebView2 SDK\nSee runtime/webview2/LICENSE.txt.",
     ...extraNotices,
     ...rtcNotices(),
   ].join("\n\n"));
@@ -125,7 +127,7 @@ try {
     await mkdir(dirname(join(stage, name)), { recursive: true });
     await copyFile(join(root, name), join(stage, name));
   }
-  documents.push(buildApp(stage));
+  documents.push(await buildApp(stage), ...webview2Libraries);
   await buildSignal(stage);
   documents.push("signal-server.cjs");
   await cp(join(root, "node_modules/playwright-core"), join(stage, "runtime/playwright-core"), { recursive: true });

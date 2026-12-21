@@ -231,7 +231,7 @@ installMobile(({ state, shell, request, notice, selectChat, showNew, openSetting
     box.append(toggle,el("p","","При получении ответа прокручивать чат к последнему сообщению."));
     const group = el("div","m-group");
     for (const [tab,key,label] of [["general","gear","Основные"],["appearance","sun","Оформление"],
-      ["defaults","settings","Движок и модель"],["connection","link","Подключение"]]) {
+      ["defaults","settings","Движок и модель"],["connection","link","Подключение"],["quota","summary","Лимиты аккаунтов"]]) {
       const entry = row(key,label,() => openSettings(tab));
       entry.append(icon("next"));
       group.append(entry);

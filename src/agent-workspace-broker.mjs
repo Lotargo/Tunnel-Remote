@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AgentWorkspaceConnections } from "./agent-workspace.mjs";
 import { assessOperation, mandatoryReview, recordEvidence, reviewContext, unavailable } from "./agent-workspace-review.mjs";
 import { parseWorkspaceCall, workspaceCatalog, sessionTools, workspaceTools } from "./agent-workspace-tools.mjs";
+import { unavailableQuota } from "./agent-workspace-quota.mjs";
 
 const id = z.uuid();
 const provider = z.enum(["codex", "opencode", "agy"]);
@@ -24,6 +25,7 @@ const model = z.string().min(1).max(512);
 const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("providers") }),
   z.strictObject({ action: z.literal("models"), provider }),
+  z.strictObject({ action: z.literal("quota"), provider: z.enum(["codex", "agy"]) }),
   z.strictObject({ action: z.literal("list") }),
   z.strictObject({ action: z.literal("history"), chat: id, before: z.number().int().positive().optional() }),
   z.strictObject({ action: z.literal("new"), provider, model, mode: accessMode.optional(), effort: z.string().min(1).max(64).optional() }),
@@ -91,6 +93,7 @@ export class WorkspaceBroker {
         { id: "agy", name: "Antigravity", available: this.runtimes.available("agy") },
       ];
       case "models": return this.models(request.provider);
+      case "quota": return this.runtimes.quota?.(request.provider, this.signal) ?? unavailableQuota();
       case "list": return journal.list(owner, workspace).map(chat => ({
         ...chat, running: this.#busy.has(chat.id), mode: this.#mode(chat.id),
       }));

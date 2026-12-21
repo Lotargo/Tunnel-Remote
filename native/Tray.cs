@@ -8,7 +8,7 @@ internal sealed partial class App
 {
     Forms.NotifyIcon tray;
     Forms.ContextMenuStrip trayMenu;
-    Forms.ToolStripMenuItem trayState, trayStop;
+    Forms.ToolStripMenuItem trayState, trayStop, trayWorkspace;
     Drawing.Icon idleIcon, activeIcon;
     WindowState restoreState = WindowState.Normal;
     bool inTray, restoreManager;
@@ -46,6 +46,8 @@ internal sealed partial class App
         trayState = new Forms.ToolStripMenuItem { Enabled = false };
         trayMenu.Items.Add(trayState);
         trayMenu.Items.Add("Открыть Tunnel Remote", null, delegate { RestorePanel(); });
+        trayWorkspace = new Forms.ToolStripMenuItem("Открыть окно агента", null, delegate { OpenWorkspace(); });
+        trayMenu.Items.Add(trayWorkspace);
         trayStop = new Forms.ToolStripMenuItem("Отключить");
         trayStop.Click += delegate {
             if (running && !quitting) Send(new { action = "stop" });
@@ -98,6 +100,7 @@ internal sealed partial class App
         trayState.Text = text;
         tray.Icon = active ? activeIcon : idleIcon;
         trayStop.Enabled = running;
+        trayWorkspace.Visible = !String.IsNullOrEmpty(workspaceUrl);
         trayStop.Text = verify ? "Отклонить" : "Отключить";
     }
 

@@ -12,8 +12,12 @@ const tabMeta = {
   appearance: ["Оформление", "Тема и размер текста"],
   defaults: ["Движок и модель", "Параметры по умолчанию для новых чатов"],
   connection: ["Подключение", "Состояние туннеля и синхронизация каталога"],
+  quota: ["Лимиты аккаунтов", "Общий остаток квоты на сервере агентов"],
 };
 const effortLabels = { low: "Низкое", medium: "Среднее", high: "Высокое", xhigh: "Очень высокое", max: "Максимальное" };
+const quotaProviders = { codex: "Codex", agy: "Antigravity" };
+const quotas = new Map(), quotaRequests = new Set();
+if (window.__tunnelRemoteDesktop) document.documentElement.dataset.desktopWindow = "true";
 
 const busy = new Set(), approvals = new Map(), modes = new Map();
 let profile, modeAvailable = false, defaultMode = "ask", draftMode, changingMode = false;
@@ -44,6 +48,12 @@ function savePrefs() {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
 }
 
+function syncDesktopTheme() {
+  if (!window.__tunnelRemoteDesktop) return;
+  const dark = prefs.theme === "dark" || (prefs.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  window.chrome.webview.postMessage(dark ? "theme:dark" : "theme:light");
+}
+
 function syncSegmented(containerId, value) {
   const el = $(containerId);
   if (!el) return;
@@ -56,6 +66,7 @@ function applyPrefs() {
   const root = document.documentElement;
   if (prefs.theme === "light" || prefs.theme === "dark") root.dataset.theme = prefs.theme;
   else delete root.dataset.theme;
+  syncDesktopTheme();
   if (prefs.fontSize === "compact" || prefs.fontSize === "large") root.dataset.fontSize = prefs.fontSize;
   else delete root.dataset.fontSize;
   document.body.classList.toggle("compact-tools", !!prefs.compactTools);
@@ -135,6 +146,7 @@ function updateSendState() {
 function updateComposerControls() {
   const chat = active ? chats.get(active) : null;
   const providerId = chat?.provider ?? selectedProvider;
+  renderQuota();
   $("provider-label").textContent = providerOptions.find(p => p.id === providerId)?.name || "Агент";
   if (chat) {
     const foundModel = modelOptions.find(m => m.id === chat.model);
@@ -178,6 +190,7 @@ function setOnline(value, display, git, browser) {
   $("settings-conn-badge").textContent = value ? "Подключён" : "Офлайн";
   $("settings-conn-badge").classList.toggle("online", value);
   $("settings-sync").disabled = !value;
+  $("quota-refresh").disabled = !value;
   $("new").disabled = !value;
   $("refresh").disabled = !value;
   $("recent-new").disabled = $("quick-new").disabled = !value;
@@ -188,6 +201,70 @@ function setOnline(value, display, git, browser) {
 }
 
 function drawChats() { shell.drawChats(); mobile?.sync(); }
+
+function quotaPercent(value) {
+  if (value > 0 && value < 0.1) return "<0,1%";
+  return (Math.floor(value * 10 + 1e-8) / 10).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%";
+}
+
+function renderQuota() {
+  const provider = chats.get(active)?.provider ?? selectedProvider;
+  const current = quotas.get(provider);
+  const values = current?.groups.flatMap(group => group.windows.map(window => window.remainingPercent)) || [];
+  $("quota-btn").title = current?.status === "stale" ? "Последние полученные данные о лимите. Обновление не удалось." :
+    "Общие лимиты аккаунтов сервера агентов";
+  $("quota-btn").textContent = online && values.length ?
+    (current.status === "stale" ? "Лимит (уст.) " : values.length > 1 ? "Лимиты от " : "Лимит ") + quotaPercent(Math.min(...values)) : "Лимиты";
+  const details = $("quota-details");
+  details.replaceChildren();
+  for (const [id, name] of Object.entries(quotaProviders)) {
+    const snapshot = quotas.get(id);
+    const block = document.createElement("section"); block.className = "quota-provider";
+    const heading = document.createElement("strong"); heading.textContent = name; block.append(heading);
+    const status = document.createElement("div"); status.className = "setting-desc";
+    const time = snapshot?.checkedAt ? new Date(snapshot.checkedAt).toLocaleString("ru-RU") : "";
+    status.textContent = !online ? "Офлайн" + (time ? " · данные от " + time : "") : quotaRequests.has(id) ? "Обновление…" :
+      snapshot?.status === "ready" ? "Обновлено " + time : snapshot?.status === "stale" ? "Не удалось обновить · данные от " + time :
+        "Данные о лимите недоступны";
+    block.append(status);
+    const groups = document.createElement("div"); groups.className = "quota-groups";
+    for (const group of snapshot?.groups || []) {
+      const groupBlock = document.createElement("div"); groupBlock.className = "quota-group-block";
+      if (group.label !== name || snapshot.groups.length > 1) {
+        const label = document.createElement("div"); label.className = "quota-group"; label.textContent = group.label;
+        groupBlock.append(label);
+      }
+      for (const window of group.windows) {
+        const row = document.createElement("div"); row.className = "quota-row";
+        const summary = document.createElement("div"); summary.className = "quota-summary";
+        const name = document.createElement("span"); name.textContent = window.label;
+        const value = document.createElement("strong"); value.textContent = quotaPercent(window.remainingPercent) + " осталось";
+        summary.append(name, value);
+        const bar = document.createElement("progress"); bar.max = 100; bar.value = window.remainingPercent;
+        bar.setAttribute("aria-label", group.label + " · " + window.label);
+        const reset = document.createElement("div"); reset.className = "setting-desc";
+        reset.textContent = window.resetAt ? "Сброс " + new Date(window.resetAt).toLocaleString("ru-RU") : "Время сброса недоступно";
+        row.append(summary, bar, reset); groupBlock.append(row);
+      }
+      groups.append(groupBlock);
+    }
+    block.append(groups);
+    details.append(block);
+  }
+}
+
+async function refreshQuota(provider) {
+  if (!online) return;
+  const ids = provider ? [provider] : Object.keys(quotaProviders);
+  await Promise.all(ids.filter(id => quotaProviders[id] && providerOptions.some(p => p.id === id && p.available) && !quotaRequests.has(id)).map(async id => {
+    quotaRequests.add(id); renderQuota();
+    try { quotas.set(id, await request({ action: "quota", provider: id })); }
+    catch {
+      const last = quotas.get(id);
+      quotas.set(id, last?.checkedAt ? { ...last, status: "stale" } : { status: "unavailable", groups: [] });
+    } finally { quotaRequests.delete(id); renderQuota(); }
+  }));
+}
 
 async function refresh() {
   const result = await request({ action: "list" });
@@ -361,6 +438,10 @@ function renderEffortSlider(model) {
 async function providers() {
   const result = await request({ action: "providers" });
   providerOptions = result;
+  for (const [id, snapshot] of quotas) {
+    if (!result.some(p => p.id === id && p.available) && snapshot.checkedAt) quotas.set(id, { ...snapshot, status: "stale" });
+  }
+  void refreshQuota();
   renderDefaultProviderButtons();
   const preferred = result.find(p => p.available && p.id === prefs.defaultProvider) ?? result.find(p => p.available);
   if (preferred) {
@@ -718,7 +799,7 @@ function event(e) {
   }
   if (e.type === "turn") {
     if (e.status === "running") busy.add(e.chat);
-    else { busy.delete(e.chat); streams.delete(e.chat); if (active === e.chat) $("live-answer")?.remove(); void refresh().catch(notice); }
+    else { busy.delete(e.chat); streams.delete(e.chat); if (active === e.chat) $("live-answer")?.remove(); void refresh().catch(notice); void refreshQuota(chats.get(e.chat)?.provider); }
     if (chats.has(e.chat)) chats.get(e.chat).running = busy.has(e.chat);
     drawChats(); updateBusy(); return;
   }
@@ -752,12 +833,14 @@ function selectSettingsTab(tab) {
   const [title, subtitle] = tabMeta[tab] ?? tabMeta.general;
   $("settings-panel-title").textContent = title;
   $("settings-panel-subtitle").textContent = subtitle;
+  $("settings-dialog").dataset.tab = tab;
   for (const btn of document.querySelectorAll(".settings-nav-item")) {
     btn.setAttribute("aria-selected", String(btn.dataset.tab === tab));
   }
   for (const panel of document.querySelectorAll(".settings-panel")) {
     panel.hidden = panel.dataset.panel !== tab;
   }
+  if (tab === "quota") void refreshQuota();
 }
 
 socket.addEventListener("message", ({ data }) => {
@@ -824,6 +907,11 @@ for (const btn of $("pref-default-effort").querySelectorAll("button")) {
 }
 
 $("settings-sync").onclick = () => void Promise.all([refresh(), providers()]).catch(notice);
+$("quota-btn").onclick = () => openSettings("quota");
+$("quota-refresh").onclick = () => void refreshQuota();
+setInterval(() => void refreshQuota(), 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) void refreshQuota(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncDesktopTheme);
 $("settings-reset").onclick = () => { prefs = { ...defaultPrefs }; savePrefs(); applyPrefs(); efforts(); };
 
 document.addEventListener("keydown", e => {

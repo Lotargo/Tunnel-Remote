@@ -70,6 +70,7 @@
       <button id="quick-new" class="icon-btn" data-icon="edit" title="Новый чат" aria-label="Новый чат"></button>
       <button id="heading" class="heading" data-icon="down"><h1 id="title">Новый чат</h1></button>
       <div class="topbar-actions">
+        <button id="quota-btn" type="button" class="quota-button" title="Общие лимиты аккаунтов сервера агентов">Лимиты</button>
         <button id="browser-toggle" class="icon-btn" data-icon="globe" title="Браузер" aria-label="Браузер" aria-pressed="false" hidden></button>
         <button id="git-toggle" class="icon-btn" data-icon="branch" title="Git · Изменения" aria-label="Git · Изменения" aria-pressed="false" hidden></button>
         <button id="export" class="icon-btn" data-icon="share" title="Сохранить переписку" aria-label="Сохранить переписку"></button>
@@ -215,6 +216,12 @@
             </svg>
             <span>Подключение</span>
           </button>
+          <button type="button" class="settings-nav-item" data-tab="quota" aria-selected="false">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 20V4m0 16h16M8 15v-4m5 4V7m5 8v-6"></path>
+            </svg>
+            <span>Лимиты аккаунтов</span>
+          </button>
         </nav>
       </aside>
 
@@ -316,6 +323,17 @@
             </div>
           </div>
 
+          <div class="settings-panel" data-panel="quota" hidden>
+            <section class="setting-row setting-row-stack quota-panel">
+              <div class="quota-heading">
+                <div class="setting-info">
+                  <div class="setting-desc">Расход во всех чатах аккаунта. Обновление каждые 30 секунд.</div>
+                </div>
+                <button type="button" id="quota-refresh" class="secondary">Обновить</button>
+              </div>
+              <div id="quota-details" aria-live="polite"></div>
+            </section>
+          </div>
           <div class="settings-panel" data-panel="connection" hidden>
             <div class="setting-row setting-row-stack" id="access-default-row" hidden>
               <div class="setting-info">
