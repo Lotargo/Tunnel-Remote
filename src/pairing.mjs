@@ -26,12 +26,17 @@ import { RemoteDesktopClient, RemoteDesktopHost } from "./remote-desktop.mjs";
 import { WorkspaceLinkServer, workspaceHello } from "./agent-workspace-link.mjs";
 import { WorkspaceUi } from "./agent-workspace-ui.mjs";
 import { isShortCode, publishShortCode, resolveShortCode } from "./short-code.mjs";
+import { Updates } from "./updates.mjs";
 import packageInfo from "../package.json" with { type: "json" };
 
 const ttl = 5 * 60000;
 const cli = isSea() ? [] : [fileURLToPath(new URL("cli.mjs", import.meta.url))];
 const path = z.string().min(1).max(2048);
 const request = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("updateCheck"), manual: z.boolean().optional() }),
+  z.strictObject({ action: z.literal("updateDownload") }),
+  z.strictObject({ action: z.literal("updateInstall") }),
+  z.strictObject({ action: z.literal("updateDiscard") }),
   z.strictObject({action:z.literal("manager"),command:z.unknown(),request:z.number().int().optional()}),
   z.strictObject({ action:z.literal("file"), command:z.unknown() }),
   z.strictObject({ action: z.literal("host"), full: z.boolean().optional(), folder: path.optional(), profile: path.optional(),
@@ -582,14 +587,15 @@ export async function panelEngine() {
   const lines = createInterface({ input: process.stdin });
   const send = data => process.stdout.write(JSON.stringify(data) + "\n");
   let session;
-  const devices = new Devices({ send, busy:()=>session && !session.closed, providers:()=>{
+  const updates = new Updates(send);
+  const devices = new Devices({ send, busy:()=>updates.preserve || (session && !session.closed), providers:()=>{
     const r=new WorkspaceRuntimes(workspaceDirectory());
     return ["Codex","OpenCode","Antigravity"].filter((_,i)=>r.available(["codex","opencode","agy"][i]));
   },start:(options,link)=>{
     const current=session=new PairSession(send,devices,link);
     void current.start(options).catch(()=>current.stop("failed"));
   }});
-  const stop = () => { devices.close(); session?.stop(); lines.close(); process.stdin.pause(); };
+  const stop = () => { updates.close(); devices.close(); session?.stop(); lines.close(); process.stdin.pause(); };
   process.stdout.on("error", stop);
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
@@ -601,7 +607,15 @@ export async function panelEngine() {
         if (line.length > 150000) throw new Error();
         action = request.parse(JSON.parse(line));
       } catch { session?.stop(); send({ state: "failed" }); continue; }
-      if (action.action==="devices") {
+      if (action.action === "updateCheck") void updates.check(action.manual);
+      else if (action.action === "updateDownload") void updates.download();
+      else if (action.action === "updateInstall") {
+        if (session && !session.closed || devices.link) updates.report("busy", { updateVersion: updates.staged?.version });
+        else updates.install();
+      }
+      else if (action.action === "updateDiscard") void updates.discard();
+      else if (updates.preserve) continue;
+      else if (action.action==="devices") {
         await devices.ready;
         devices.command(action.command,action.preset);
       }

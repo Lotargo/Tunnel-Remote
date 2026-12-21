@@ -1,6 +1,6 @@
 {
   "name": "tunnel-remote",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -15,6 +15,10 @@
     "build:window": "node scripts/build-window.mjs",
     "build:app": "node scripts/build-app.mjs",
     "package:win": "node scripts/package-windows.mjs",
+    "package:installer": "node scripts/build-installer.mjs",
+    "update:key": "node scripts/update-signing.mjs init",
+    "update:sign": "node scripts/update-signing.mjs sign",
+    "package:release": "npm run package:win && npm run package:installer && npm run update:sign",
     "test": "node --test"
   },
   "dependencies": {

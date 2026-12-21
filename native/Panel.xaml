@@ -514,6 +514,7 @@
     <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Subtle}" MinHeight="64">
       <DockPanel MaxWidth="1080" Margin="44,7" VerticalAlignment="Center" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Secondary}">
         <TextBlock x:Name="Version" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+        <Button x:Name="UpdateButton" DockPanel.Dock="Right" Margin="0,0,12,0" Content="Обновления" IsEnabled="False" ToolTip="Проверить наличие новой версии"/>
         <Button x:Name="Adapter" DockPanel.Dock="Right" Margin="0,0,16,0" IsEnabled="False" ToolTip="Скопировать настройки MCP для агента">
           <StackPanel Orientation="Horizontal">
             <Path Style="{StaticResource Line}" Data="M5,5 H15 V15 H5 Z M1,11 V1 H11" Margin="0,0,9,0"/>

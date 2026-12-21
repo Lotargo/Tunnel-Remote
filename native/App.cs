@@ -103,6 +103,12 @@ internal sealed partial class App : Forms.IWin32Window
         public string scope { get; set; }
         public string code { get; set; }
         public string version { get; set; }
+        public string updateStatus { get; set; }
+        public string updateVersion { get; set; }
+        public string installer { get; set; }
+        public string sha256 { get; set; }
+        public int percent { get; set; }
+        public bool manual { get; set; }
         public object mcp { get; set; }
         public long expiry { get; set; }
     }
@@ -156,6 +162,7 @@ internal sealed partial class App : Forms.IWin32Window
         grantNotebook = Get<CheckBox>("GrantNotebook");
         workspaceMode = Get<CheckBox>("WorkspaceMode");
         SetupDevices();
+        SetupUpdates();
         Get<Button>("OpenWorkspace").Click += delegate { OpenWorkspace(); };
         Get<Button>("RevokeNotebook").Click += delegate { Send(new { action = "revokeNotebook" }); };
         openBook = Get<Button>("OpenBook");
@@ -269,7 +276,11 @@ internal sealed partial class App : Forms.IWin32Window
             DisposeTray();
             CloseBook();
             timer.Stop();
+            updateTimer.Stop();
             try { worker.StandardInput.Close(); } catch (InvalidOperationException) { }
+            if (pendingInstaller != null) {
+                try { worker.WaitForExit(10000); } catch (InvalidOperationException) { }
+            }
         };
     }
 
@@ -719,6 +730,8 @@ internal sealed partial class App : Forms.IWin32Window
     {
         CloseBook();
         timer.Stop();
+        updateTimer.Stop();
+        updateButton.IsEnabled = false;
         state = "unavailable";
         running = false;
         UpdateTray();
@@ -765,6 +778,7 @@ internal sealed partial class App : Forms.IWin32Window
 
     void Render(Message m)
     {
+        if (m.state == "update") { RenderUpdate(m); return; }
         if (m.state == "devices") { RenderDevices(m.book); return; }
         if (m.savedRole != null) {
             Choose(m.savedRole == "host");
@@ -815,6 +829,7 @@ internal sealed partial class App : Forms.IWin32Window
             status.Text = "Готов к подключению";
             adapter.IsEnabled = start.IsEnabled = true;
             DeviceCommand(new { op = "open" });
+            StartUpdateChecks();
             return;
         }
         timer.Stop();
@@ -946,5 +961,6 @@ internal sealed partial class App : Forms.IWin32Window
         var application = new Application();
         var panel = new App();
         application.Run(panel.window);
+        panel.LaunchInstaller();
     }
 }
