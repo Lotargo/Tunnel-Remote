@@ -705,6 +705,18 @@ main.is-welcome .composer { padding-bottom: 0; }
   background: transparent !important;
 }
 
+.effort-step::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.effort-step[aria-checked="true"]::before {
+  display: none;
+}
+
 .effort-step[aria-checked="true"]::after {
   content: "";
   width: 20px;
@@ -1111,6 +1123,11 @@ main.is-welcome .composer { padding-bottom: 0; }
   color: var(--text-primary);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+#pref-default-effort {
+  display: flex;
+  flex-wrap: wrap;
 }
 
 .status-badge {

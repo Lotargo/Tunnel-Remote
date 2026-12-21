@@ -13,7 +13,7 @@ const tabMeta = {
   defaults: ["Движок и модель", "Параметры по умолчанию для новых чатов"],
   connection: ["Подключение", "Состояние туннеля и синхронизация каталога"],
 };
-const effortLabels = { low: "Низкое", medium: "Среднее", high: "Высокое", xhigh: "Макс." };
+const effortLabels = { low: "Низкое", medium: "Среднее", high: "Высокое", xhigh: "Очень высокое", max: "Максимальное" };
 
 const busy = new Set(), approvals = new Map(), modes = new Map();
 let profile, modeAvailable = false, defaultMode = "ask", draftMode, changingMode = false;
@@ -346,6 +346,7 @@ function renderEffortSlider(model) {
     step.type = "button"; step.className = "effort-step";
     step.title = effortLabels[item.id] || item.name;
     step.setAttribute("aria-label", effortLabels[item.id] || item.name);
+    step.setAttribute("role", "radio");
     step.setAttribute("aria-checked", String(item.id === selectedEffort));
     step.onclick = () => {
       selectedEffort = item.id;

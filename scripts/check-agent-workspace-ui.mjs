@@ -11,7 +11,7 @@ const journal = new WorkspaceJournal(":memory:");
 const owner = "test", workspace = "test";
 const efforts = ["low","medium","high"].map(id => ({ id, name: id }));
 const models = {
-  codex: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol", efforts, defaultEffort: "high" }],
+  codex: [{ id: "gpt-6.2-sol", name: "GPT-6.2 Sol", efforts: [...efforts, { id: "xhigh", name: "xhigh" }, { id: "max", name: "max" }], defaultEffort: "high" }],
   opencode: [{ id: "gemini", name: "Gemini 4 Neon", efforts, defaultEffort: "medium" }],
 };
 const output = ".local/workspace-preview";
@@ -111,6 +111,14 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => !document.querySelector("#model-effort-btn").disabled);
   await shot("welcome");
+  await click("#model-effort-btn");
+  assert.equal(await el("#effort-slider [role=radio]").count(), 5);
+  assert.equal(await el("#effort-slider [aria-checked=false]").first().evaluate(step => getComputedStyle(step, "::before").width), "7px");
+  await click("#effort-slider [role=radio]:last-child");
+  assert.equal(await el("#effort-popover-title").textContent(), "Максимальное");
+  assert.equal(await el("#effort-label").textContent(), "Максимальное");
+  assert.equal(await el("#effort-slider [role=radio]:last-child").getAttribute("title"), "Максимальное");
+  await page.keyboard.press("Escape");
   await page.getByText(title, { exact: true }).click();
   await el(".assistant").last().waitFor();
   await shot("chat");
